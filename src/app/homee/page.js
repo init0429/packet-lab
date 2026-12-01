@@ -1,5 +1,9 @@
+"use client";
+
 import Link from "next/link";
-import { Layers, House, Zap, Shield, ChartColumn, Flag, CircleHelp, User, Wifi, Server, ShieldCheck, Thermometer } from "lucide-react";
+import { Layers, House, Zap, Shield, ChartColumn, Flag, CircleHelp, User, Wifi, WifiOff, Server, ShieldCheck, Thermometer, Lock, LockOpen } from "lucide-react";
+import usePacketLab from "@/hooks/usePacketLab";
+import { setDefense } from "@/lib/packetlab";
 
 const menus = [
   { name: "홈", href: "/homee", icon: House },
@@ -35,7 +39,6 @@ const legends = [
   { name: "일치", color: "bg-green-700" },
   { name: "위조당함", color: "bg-red-700" },
   { name: "방어 성공", color: "bg-blue-700" },
-  { name: "암호화 없음", color: "bg-amber-400" },
   { name: "통신 두절", color: "bg-white" },
 ];
 
@@ -47,6 +50,18 @@ const defenseSteps = [
   { level: 4, name: "TLS 암호화" },
 ];
 
+const ATTACK_NAMES = { sniff: "도청", forge: "위조", replay: "재전송" };
+
+const fmt = (v, digits) => (typeof v === "number" ? v.toFixed(digits) : "--");
+
+// LED 규칙(Notion 4번)과 같은 우선순위: 통신 두절 > 위조당함 > 방어 성공 > 일치
+const STATUS = {
+  offline: { title: "통신 두절", box: "bg-slate-100", dot: "bg-white ring-slate-300", head: "text-slate-900", sub: "text-slate-700" },
+  forged: { title: "위조당함", box: "bg-red-50", dot: "bg-red-600 ring-red-200", head: "text-red-900", sub: "text-red-800" },
+  blocked: { title: "방어 성공", box: "bg-blue-50", dot: "bg-blue-700 ring-blue-200", head: "text-blue-900", sub: "text-blue-800" },
+  ok: { title: "일치", box: "bg-green-50", dot: "bg-green-700 ring-green-200", head: "text-green-900", sub: "text-green-800" },
+};
+
 function ValueCard({ title, icon: Icon, temp, humidity, danger }) {
   return (
     <div
@@ -56,13 +71,35 @@ function ValueCard({ title, icon: Icon, temp, humidity, danger }) {
         <Icon size={16} />
         {title}
       </p>
-      <p className="mt-2 font-mono text-4xl font-bold text-slate-900">{temp}°C</p>
-      <p className="mt-2 text-sm text-slate-600">습도 {humidity}%</p>
+      <p className="mt-2 font-mono text-4xl font-bold text-slate-900">{fmt(temp, 1)}°C</p>
+      <p className="mt-2 text-sm text-slate-600">습도 {fmt(humidity, 0)}%</p>
     </div>
   );
 }
 
 export default function Home() {
+  const lab = usePacketLab();
+  const st = lab.state;
+  const level = st?.defense_level ?? 0;
+  const online = Boolean(st?.device?.online);
+
+  const mine = st?.device_reading;
+  // 위조 값은 ESP32가 2초 뒤 덮어쓰므로, 공격 직후 몇 초 동안은 공격으로 들어간 값을 보여 준다
+  const believed = lab.compromised ? st?.incident?.reading : st?.believed_reading;
+
+  const last = st?.last_attack;
+  const recentlyBlocked = last && !last.success && st.server_time - last.created_at < 3;
+
+  const kind = !online ? "offline" : lab.compromised ? "forged" : recentlyBlocked ? "blocked" : "ok";
+  const status = STATUS[kind];
+  const diff = mine && believed ? Math.abs(believed.temperature - mine.temperature).toFixed(1) : null;
+  const statusText = {
+    offline: "ESP32 응답 없음 · LED 흰색 깜빡임",
+    forged: `LED 빨강 깜빡임 · 두 값의 차이 ${diff ?? "--"}°C`,
+    blocked: `방금 ${ATTACK_NAMES[last?.type] ?? ""} 공격이 차단됨 · LED 파랑 3회`,
+    ok: "서버가 내 값을 그대로 믿고 있음 · LED 초록",
+  }[kind];
+
   return (
     <div className="min-h-dvh bg-slate-50">
       {/* 세로 navbar */}
@@ -93,37 +130,50 @@ export default function Home() {
           <span
             className="ml-auto flex items-center gap-1.5 rounded-md bg-slate-200 px-2 py-1 text-xs font-semibold text-slate-600"
           >
-            <Wifi size={14} />
-            ESP32 연결됨 [2초 주기]
+            {online ? <Wifi size={14} /> : <WifiOff size={14} />}
+            {online ? "ESP32 연결됨 [2초 주기]" : "ESP32 연결 끊김"}
           </span>
 
           <span
             className="flex items-center gap-1.5 rounded-md bg-slate-200 px-2 py-1 text-xs font-semibold text-slate-600"
           >
             <Server size={14} />
-            서버 정상
+            {lab.connected ? "서버 정상" : "서버 연결 안 됨"}
           </span>
 
           <span
             className="flex items-center gap-1.5 rounded-md bg-slate-200 px-2 py-1 text-xs font-semibold text-slate-600"
           >
             <ShieldCheck size={14} />
-            방어 1단계
+            방어 {level}단계
+          </span>
+
+          <span
+            className="flex items-center gap-1.5 rounded-md bg-slate-200 px-2 py-1 text-xs font-semibold text-slate-600"
+          >
+            {st?.encrypted ? <Lock size={14} /> : <LockOpen size={14} />}
+            {st?.encrypted ? "암호문 전송" : "평문 전송"}
           </span>
         </div>
 
         {/* 값 비교 카드 */}
         <section className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4 rounded-2xl border border-slate-200 bg-white p-5">
-          <ValueCard title="내 센서가 잰 값" icon={Thermometer} temp="24.3" humidity={51} />
-          <ValueCard title="서버가 믿는 값" icon={Server} temp="40.0" humidity={51} danger />
+          <ValueCard title="내 센서가 잰 값" icon={Thermometer} temp={mine?.temperature} humidity={mine?.humidity} />
+          <ValueCard
+            title="서버가 믿는 값"
+            icon={Server}
+            temp={believed?.temperature}
+            humidity={believed?.humidity}
+            danger={lab.compromised}
+          />
 
           {/* 상태 박스 */}
-          <div className="rounded-xl bg-red-50 p-5">
+          <div className={`rounded-xl p-5 ${status.box}`}>
             <div className="flex items-center gap-4">
-              <div className="h-12 w-12 shrink-0 rounded-full bg-red-600 ring-8 ring-red-200" />
+              <div className={`h-12 w-12 shrink-0 rounded-full ring-8 ${status.dot}`} />
               <div>
-                <p className="text-xl font-bold text-red-900">위조당함</p>
-                <p className="text-sm text-red-800">LED 빨강 깜빡임 · 두 값의 차이 15.7°C</p>
+                <p className={`text-xl font-bold ${status.head}`}>{status.title}</p>
+                <p className={`text-sm ${status.sub}`}>{statusText}</p>
               </div>
             </div>
 
@@ -155,8 +205,9 @@ export default function Home() {
               <button
                 key={step.level}
                 type="button"
+                onClick={() => setDefense(step.level).then(lab.refresh).catch(() => {})}
                 className={`rounded-xl border py-2 text-sm cursor-pointer ${
-                  step.level === 1
+                  step.level === level
                     ? "border-blue-700 bg-blue-700 text-white"
                     : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                 }`}

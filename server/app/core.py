@@ -131,6 +131,9 @@ def state():
     injected = db.one(
         "SELECT * FROM readings WHERE source='attack' AND stored_at > ? ORDER BY id DESC LIMIT 1",
         (now - config.INCIDENT_SECONDS,))
+    # 그 뒤에 더 최근 공격이 막혔다면 차단 결과를 우선한다 (위조 표시가 차단을 가리지 않게)
+    if injected and last and not last["success"] and last["created_at"] > injected["stored_at"]:
+        injected = None
     if injected:
         incident = {
             "type": injected["attack_type"],
