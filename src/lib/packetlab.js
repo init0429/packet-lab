@@ -1,0 +1,59 @@
+// PacketLab 백엔드(Python, FastAPI) 호출 모음.
+// 기본 주소: 화면을 연 호스트의 8000번 포트 (예: http://10.0.0.5:3000 으로 열면 http://10.0.0.5:8000)
+// 다른 곳을 쓰려면 .env.local 에 NEXT_PUBLIC_API_URL=http://주소:8000
+
+export function apiBase() {
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
+  if (typeof window === "undefined") return "http://localhost:8000";
+  return `${window.location.protocol}//${window.location.hostname}:8000`;
+}
+
+async function request(method, path, body) {
+  const res = await fetch(apiBase() + path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error?.message ?? `HTTP ${res.status}`);
+  return data;
+}
+
+// 한눈에 보는 상태: 방어 단계, ESP32 온라인 여부, 내 센서 값 vs 서버가 믿는 값, 최근 위조(incident)
+export const getState = () => request("GET", "/api/state");
+
+// 방어 단계 0~4
+export const getDefense = () => request("GET", "/api/defense");
+export const setDefense = (level) => request("PUT", "/api/defense", { level });
+
+// 공격: type = "sniff" | "forge" | "replay". forge는 temperature(기본 40)로 바꿔 보낸다
+export const runAttack = (type, { temperature = 40, humidity } = {}) =>
+  request("POST", "/api/attacks", { type, temperature, humidity });
+export const listAttacks = (limit = 20) => request("GET", `/api/attacks?limit=${limit}`);
+export const getStats = () => request("GET", "/api/attacks/stats");
+
+// 패킷: layers = { ethernet, ip, tcp, http_header, body } 바이트 수 (암호문이면 { ethernet, ip, tcp, tls })
+export const getLatestPacket = () => request("GET", "/api/packets/latest");
+export const listPackets = (limit = 20) => request("GET", `/api/packets?limit=${limit}`);
+
+// 최근 N초 측정값 (그래프용). source가 "attack"인 점이 위조·재전송으로 들어간 값
+export const getHistory = (seconds = 300) => request("GET", `/api/readings/history?seconds=${seconds}`);
+
+// 시연 전 초기화: 방어 0단계, 공격 기록 삭제
+export const resetLab = () => request("POST", "/api/reset");
+
+export const getHealth = () => request("GET", "/api/health");
+
+// 실시간 이벤트 구독. 반환값을 호출하면 구독 해제
+// 이벤트: state(처음 1번), reading, packet, attack, defense, timeline, reset
+export function subscribe(onEvent) {
+  const es = new EventSource(apiBase() + "/api/stream");
+  const names = ["state", "reading", "packet", "attack", "defense", "timeline", "reset"];
+  names.forEach((name) =>
+    es.addEventListener(name, (e) => onEvent(name, JSON.parse(e.data)))
+  );
+  es.onerror = () => onEvent("connection", { ok: false });
+  es.onopen = () => onEvent("connection", { ok: true });
+  return () => es.close();
+}
