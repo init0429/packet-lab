@@ -1,0 +1,10 @@
+# 4단계(HTTPS)용. 라즈베리파이 IP와 PROXY_KEY를 환경 변수로 넘겨 실행한다:
+#   PI_IP=192.168.0.10 PROXY_KEY=change-me-proxy sudo -E caddy run --config Caddyfile
+# Caddy가 자체 인증서를 만들고, 복호화한 요청을 백엔드(8000)로 넘기면서 X-Proxy-Key를 붙인다.
+
+https://{$PI_IP} {
+	tls internal
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Proxy-Key {$PROXY_KEY}
+	}
+}
