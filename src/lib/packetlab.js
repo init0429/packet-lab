@@ -2,10 +2,13 @@
 import { getAccessToken } from "@/lib/supabase";
 
 // 기본 주소: 화면을 연 호스트의 8000번 포트 (예: http://10.0.0.5:3000 으로 열면 http://10.0.0.5:8000)
-// 다른 곳을 쓰려면 .env.local 에 NEXT_PUBLIC_API_URL=http://주소:8000
+// 다른 곳을 쓰려면 .env.local 에 NEXT_PUBLIC_API_URL=http://주소:8000 (Caddy로 배포하면 NEXT_PUBLIC_API_URL=/)
 
 export function apiBase() {
-  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
+  const env = process.env.NEXT_PUBLIC_API_URL;
+  // "/" : 화면과 같은 주소 (Caddy가 /api/* 를 백엔드로 넘길 때)
+  if (env === "/") return typeof window === "undefined" ? "" : window.location.origin;
+  if (env) return env.replace(/\/$/, "");
   if (typeof window === "undefined") return "http://localhost:8000";
   return `${window.location.protocol}//${window.location.hostname}:8000`;
 }

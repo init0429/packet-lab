@@ -1,6 +1,34 @@
-# 4단계(HTTPS)용. 라즈베리파이 IP와 PROXY_KEY를 환경 변수로 넘겨 실행한다:
-#   PI_IP=192.168.0.10 PROXY_KEY=change-me-proxy sudo -E caddy run --config Caddyfile
-# Caddy가 자체 인증서를 만들고, 복호화한 요청을 백엔드(8000)로 넘기면서 X-Proxy-Key를 붙인다.
+# PacketLab Caddy 설정. 사이트가 두 개다.
+#
+# 1) 대시보드 (http://{$SITE_DOMAIN}, 80번 포트)
+#    화면(Next.js, 3000)과 백엔드 API(FastAPI, 8000)를 한 주소로 묶는다.
+#    학교 내부 IP(10.x)라 Let's Encrypt 인증서를 받을 수 없어 HTTP로 연다.
+#    ESP32 전송(/api/readings)은 여기로 받지 않는다: 0~3단계는 8000번으로 직접, 4단계는 아래 2)로 온다.
+#
+# 2) 4단계 TLS (https://{$PI_IP}, 443번 포트)
+#    ESP32가 HTTPS로 보내는 곳. Caddy가 자체 인증서(tls internal)로 복호화하고,
+#    백엔드로 넘기면서 X-Proxy-Key를 붙여 "HTTPS를 거쳤다"는 표시를 한다.
+#
+# 환경 변수: SITE_DOMAIN, PI_IP, PROXY_KEY (server/.env에 적고 README '배포' 순서대로 실행)
+# 직접 실행해 볼 때 (server 폴더에서): set -a; . ./.env; set +a; sudo -E caddy run --config Caddyfile
+
+http://{$SITE_DOMAIN} {
+	encode gzip
+
+	# 아무나 4단계 표시를 흉내 내지 못하게 들어온 X-Proxy-Key는 지운다
+	request_header -X-Proxy-Key
+
+	# handle은 경로가 긴 것부터 고르므로 이 블록이 /api/* 보다 먼저 걸린다
+	handle /api/readings {
+		respond "ESP32 전송은 8000번(0~3단계) 또는 https(4단계)로 보내세요" 403
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}
 
 https://{$PI_IP} {
 	tls internal
