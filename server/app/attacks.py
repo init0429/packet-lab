@@ -69,7 +69,7 @@ def _forge_body(body, temperature, humidity):
     return f'{{"temperature":{t:.2f},"humidity":{h:.2f}}}'
 
 
-def run(kind: str, temperature=None, humidity=None):
+def run(kind: str, temperature=None, humidity=None, user=None):
     level = db.get_level()
     detail = {}
 
@@ -114,8 +114,10 @@ def run(kind: str, temperature=None, humidity=None):
         raise ValueError(kind)
 
     attack_id = db.run(
-        "INSERT INTO attacks(type, defense_level, success, reason, detail, created_at) VALUES(?,?,?,?,?,?)",
-        (kind, level, int(success), reason, json.dumps(detail, ensure_ascii=False), time.time()))
+        "INSERT INTO attacks(type, defense_level, success, reason, detail, created_at, user_id, user_name) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (kind, level, int(success), reason, json.dumps(detail, ensure_ascii=False), time.time(),
+         user.id if user else None, user.name if user else None))
     row = db.attack_row(db.one("SELECT * FROM attacks WHERE id=?", (attack_id,)))
     broker.publish("attack", row)
     return row

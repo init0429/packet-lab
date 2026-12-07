@@ -156,6 +156,7 @@ export default function HistoryPage() {
                   <span className="w-16 font-semibold text-slate-900">{ATTACK_NAMES[r.type]}</span>
                   <Badge>{r.defense_level}단계</Badge>
                   <ResultBadge success={r.success} />
+                  {r.user_name && <span className="whitespace-nowrap text-slate-500">{r.user_name}</span>}
                   <span className="min-w-0 flex-1 truncate text-slate-600">{r.reason}</span>
                 </button>
                 {open === r.id && r.detail && (

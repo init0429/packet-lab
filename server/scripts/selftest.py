@@ -2,12 +2,14 @@
 """공격 × 방어 결과표 자동 검증. 서버를 띄운 상태에서 실행한다 (하드웨어 불필요).
 
     python3 scripts/selftest.py [--server http://127.0.0.1:8000]
+    ADMIN_KEY=... python3 scripts/selftest.py      # 서버에 ADMIN_KEY를 정한 경우
 
 방어 0~4단계마다 가짜 ESP32가 값을 한 번 보낸 뒤 도청·위조·재전송을 실행하고,
 Notion 4번 표와 같은 결과가 나오는지 확인한다. 끝나면 방어 0단계로 초기화한다.
 """
 import argparse
 import json
+import os
 import sys
 import urllib.request
 
@@ -24,8 +26,10 @@ EXPECTED = {   # 단계: (도청, 위조, 재전송)
 
 def call(server, method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(server + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if os.getenv("ADMIN_KEY"):   # 서버에 ADMIN_KEY를 정했으면 같은 값을 환경 변수로 넘긴다
+        headers["X-Admin-Key"] = os.getenv("ADMIN_KEY")
+    req = urllib.request.Request(server + path, data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
 
