@@ -2,39 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Layers, House, Zap, Shield, ChartColumn, Flag, CircleHelp, User, Wifi, WifiOff, Server, ShieldCheck, Thermometer, Lock, LockOpen, Eye, Pencil, RotateCcw } from "lucide-react";
+import { Wifi, WifiOff, Server, ShieldCheck, Thermometer, Lock, LockOpen, Eye, Pencil, RotateCcw } from "lucide-react";
 import usePacketLab from "@/hooks/usePacketLab";
+import { ATTACK_NAMES, defenseSteps } from "@/lib/labText";
 import { getLatestPacket, listAttacks, runAttack, setDefense } from "@/lib/packetlab";
-
-const menus = [
-  { name: "홈", href: "/homee", icon: House },
-  { name: "패킷 보기", href: "/packets", icon: Layers },
-  { name: "공격 콘솔", href: "/attack", icon: Zap },
-  { name: "방어 설정", href: "/defense", icon: Shield },
-  { name: "공격 기록", href: "/history", icon: ChartColumn },
-  { name: "미션", href: "/mission", icon: Flag },
-];
-
-const bottomMenus = [
-  { name: "도움말", href: "/help", icon: CircleHelp },
-  { name: "내 계정", href: "/account", icon: User },
-];
-
-const itemClass = "flex flex-col items-center gap-1.5 w-full rounded-xl py-3 text-xs transition";
-
-function MenuItem({ name, href, icon: Icon, active }) {
-  return (
-    <Link
-      href={href}
-      className={`${itemClass} ${
-        active ? "bg-blue-700 text-white" : "text-slate-300 hover:bg-white/10"
-      }`}
-    >
-      <Icon size={26} />
-      {name}
-    </Link>
-  );
-}
 
 const legends = [
   { name: "일치", color: "bg-green-700" },
@@ -42,16 +13,6 @@ const legends = [
   { name: "방어 성공", color: "bg-blue-700" },
   { name: "통신 두절", color: "bg-white" },
 ];
-
-const defenseSteps = [
-  { level: 0, name: "없음" },
-  { level: 1, name: "고정 토큰" },
-  { level: 2, name: "서명 HMAC" },
-  { level: 3, name: "서명+일회용 번호" },
-  { level: 4, name: "TLS 암호화" },
-];
-
-const ATTACK_NAMES = { sniff: "도청", forge: "위조", replay: "재전송" };
 
 // 공격 빠른 실행 버튼 3개
 const quickAttacks = [
@@ -202,27 +163,7 @@ export default function Home() {
   }[kind];
 
   return (
-    <div className="min-h-dvh bg-slate-50">
-      {/* 세로 navbar */}
-      <nav className="fixed top-0 left-0 flex flex-col items-center w-24 h-dvh overflow-y-auto bg-[#141a2e] px-2 py-4">
-        <Layers size={36} className="shrink-0 text-white mb-6" />
-
-        <div className="flex flex-col gap-2 w-full">
-          {menus.map((menu) => (
-            <MenuItem key={menu.href} {...menu} active={menu.href === "/homee"} />
-          ))}
-        </div>
-
-        {/* 아래 메뉴: mt-auto로 맨 아래에 붙임 */}
-        <div className="flex flex-col gap-2 w-full mt-auto pt-4">
-          {bottomMenus.map((menu) => (
-            <MenuItem key={menu.href} {...menu} />
-          ))}
-        </div>
-      </nav>
-
-      {/* 본문: navbar 너비(w-24)만큼 왼쪽 비움 */}
-      <main className="ml-24 max-w-[1600px] p-8">
+    <>
         <div className="flex flex-wrap items-center gap-3">
           <h4 className="text-3xl font-bold text-slate-900">
             PacketLab 패킷 실험실
@@ -403,7 +344,6 @@ export default function Home() {
             {records?.length === 0 && <p className="text-sm text-slate-500">아직 공격 기록이 없어요.</p>}
           </section>
         </div>
-      </main>
-    </div>
+    </>
   );
 }
