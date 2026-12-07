@@ -9,7 +9,8 @@ Wants=network-online.target
 
 [Service]
 WorkingDirectory=/home/pi/packet-lab/server
-ExecStart=/home/pi/packet-lab/server/run.sh
+# bash로 실행해 run.sh의 실행 권한(chmod +x)이 빠져도 동작하게 한다
+ExecStart=/bin/bash /home/pi/packet-lab/server/run.sh
 Restart=always
 RestartSec=3
 
