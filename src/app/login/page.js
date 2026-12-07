@@ -78,7 +78,7 @@ export default function Login() {
           로그인
         </button>
 
-        <p className="text-center text-sm text-sly-700">
+        <p className="text-center text-sm text-sky-700">
           계정이 없나요?{" "}
           <Link href="/join" className = "font-semibold text-sky-500 hover:text-sky-600 underline-offset-4 hover:underline">
             회원가입
