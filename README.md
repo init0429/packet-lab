@@ -100,6 +100,7 @@ ESP32 4단계  ── https://IP/api/readings ──▶ Caddy :443 (tls internal
 5. **서비스 등록** (`deploy/` 파일 안의 `/home/pi/packet-lab`과 `User=pi`를 실제 값으로 바꾼 뒤)
    ```bash
    sudo cp deploy/packetlab-api.service deploy/packetlab-web.service /etc/systemd/system/
+   sudo cp server/Caddyfile /etc/caddy/Caddyfile      # caddy 사용자는 홈 폴더를 못 읽는다
    sudo mkdir -p /etc/systemd/system/caddy.service.d
    sudo cp deploy/caddy-override.conf /etc/systemd/system/caddy.service.d/packetlab.conf
    sudo systemctl daemon-reload
@@ -108,6 +109,20 @@ ESP32 4단계  ── https://IP/api/readings ──▶ Caddy :443 (tls internal
    ```
 6. **확인**: `curl -I http://localhost:3000`, `curl http://localhost:8000/api/health`, 그리고 `http://패킷.실험실.웹.한국`. 로그는 `journalctl -u packetlab-web -u packetlab-api -u caddy -f`.
 7. **로그인을 쓰면**: Supabase URL Configuration의 Site URL과 Redirect URLs에 `http://패킷.실험실.웹.한국/auth/callback`을 넣습니다.
+
+**안 들어가질 때 점검** (위에서부터 차례로)
+```bash
+systemctl status caddy packetlab-web packetlab-api --no-pager   # 셋 다 active (running)인지
+journalctl -u caddy -n 30 --no-pager                            # Caddy 실패 이유
+sudo ss -ltnp | grep -E ':(80|443|3000|8000) '                  # 80·443은 caddy, 3000은 node, 8000은 python
+curl -I http://127.0.0.1:3000                                   # 화면 자체
+curl -I -H "Host: xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e" http://127.0.0.1/# Caddy를 거친 화면
+getent hosts xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e# 접속하는 PC에서: 서버 IP가 나오는지
+```
+- `status=203/EXEC`: `ExecStart`의 파일을 실행할 수 없음 (node 경로, `run.sh` 권한)
+- Caddy `permission denied`: Caddyfile을 `/etc/caddy`로 복사했는지
+- Caddy `address already in use`: 80·443을 다른 웹 서버(nginx, apache2)가 쓰는 중 → `sudo systemctl disable --now nginx apache2`
+- 서버에서는 되는데 PC에서 안 되면: PC가 학교 내부망에 있는지, 방화벽(`sudo ufw allow 80,443,8000/tcp`)
 
 대시보드는 HTTP입니다. 내부 IP라 Let's Encrypt 인증서를 받을 수 없기 때문입니다 (공개 IP가 생기면 `SITE_DOMAIN` 앞의 `http://`만 지우면 Caddy가 자동으로 HTTPS를 붙입니다). 방화벽을 쓰면 80, 443, 8000번을 엽니다.
 

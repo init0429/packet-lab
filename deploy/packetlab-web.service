@@ -11,8 +11,9 @@ Wants=network-online.target
 User=pi
 WorkingDirectory=/home/pi/packet-lab
 Environment=NODE_ENV=production
-# Caddy만 3000번에 닿게 이 컴퓨터 안에서만 연다
-ExecStart=/usr/bin/env npx next start -H 127.0.0.1 -p 3000
+# Caddy만 3000번에 닿게 이 컴퓨터 안에서만 연다.
+# node 경로는 `which node`로 확인 (nvm으로 설치했다면 /usr/bin/node가 아니다)
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
 Restart=always
 RestartSec=3
 
