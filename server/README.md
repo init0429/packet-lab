@@ -49,10 +49,11 @@ python3 scripts/fake_esp32.py       # 가짜 ESP32가 2초마다 전송 (화면 
 | GET | `/api/readings/latest` | 서버가 믿는 현재 값 |
 | GET | `/api/readings/history?seconds=300` | 그래프용. `source`가 `attack`인 점이 공격으로 들어간 값 |
 | GET/PUT | `/api/defense` | 방어 단계 조회·변경 `{"level": 0~4}`. `ADMIN_KEY`를 정했으면 PUT에 `X-Admin-Key` 필요 |
-| POST | `/api/attacks` | `{"type": "sniff" \| "forge" \| "replay", "temperature": 40}` |
+| POST | `/api/attacks` | `{"type": "sniff" \| "forge" \| "replay", "temperature": 40}`. `SUPABASE_URL`을 정했으면 학교 계정 로그인(또는 `X-Admin-Key`) 필요 |
 | GET | `/api/attacks`, `/api/attacks/stats` | 공격 기록, 단계별 시도·성공 수와 헤더 비율 |
 | GET | `/api/packets/latest`, `/api/packets` | 캡처 패킷 계층 분해 (`layers`), 원문, 타임라인 |
 | GET | `/api/stream` | SSE: `state`, `reading`, `packet`, `attack`, `defense`, `timeline`, `reset` |
+| GET | `/api/me`, `/api/me/attacks` | 로그인한 학생의 단계별 공격 통계와 공격 기록 (`Authorization: Bearer <Supabase 토큰>`) |
 | POST | `/api/reset` | 시연 전 초기화 (0단계, 공격 기록 삭제). `ADMIN_KEY`를 정했으면 `X-Admin-Key` 필요 |
 | GET | `/api/health` | 서버·캡처 상태 |
 

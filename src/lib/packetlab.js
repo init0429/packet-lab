@@ -1,4 +1,6 @@
 // PacketLab 백엔드(Python, FastAPI) 호출 모음.
+import { getAccessToken } from "@/lib/supabase";
+
 // 기본 주소: 화면을 연 호스트의 8000번 포트 (예: http://10.0.0.5:3000 으로 열면 http://10.0.0.5:8000)
 // 다른 곳을 쓰려면 .env.local 에 NEXT_PUBLIC_API_URL=http://주소:8000
 
@@ -28,6 +30,9 @@ async function request(method, path, body) {
     const key = getAdminKey();
     if (key) headers["X-Admin-Key"] = key;
   }
+  // 로그인했으면 학교 계정 토큰을 붙인다 (공격 실행·내 기록에 필요)
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(apiBase() + path, {
     method,
     headers,
@@ -67,6 +72,10 @@ export const getHistory = (seconds = 300) => request("GET", `/api/readings/histo
 export const resetLab = () => request("POST", "/api/reset");
 
 export const getHealth = () => request("GET", "/api/health");
+
+// 내 계정: 이름·이메일과 단계별 내 공격 통계, 내 공격 기록
+export const getMe = () => request("GET", "/api/me");
+export const listMyAttacks = (limit = 50) => request("GET", `/api/me/attacks?limit=${limit}`);
 
 // 실시간 이벤트 구독. 반환값을 호출하면 구독 해제
 // 이벤트: state(처음 1번), reading, packet, attack, defense, timeline, reset

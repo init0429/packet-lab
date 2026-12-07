@@ -39,14 +39,14 @@ npm run dev
 | 경로 | 화면 |
 | --- | --- |
 | `/` | 시작 (회원가입 · 로그인) |
-| `/login`, `/join`, `/find` | 로그인, 회원가입, 비밀번호 찾기 (아직 서버와 연결 전) |
+| `/login` | 학교 구글 계정(@bssm.hs.kr) 로그인. `/join`, `/find`는 여기로 이동 (처음 로그인하면 자동 가입) |
 | `/homee` | 대시보드: 내 센서 값 vs 서버가 믿는 값, 방어 단계, 공격 빠른 실행 |
 | `/packets` | 캡처한 패킷의 계층 분해, 평문·암호문 내용, 전송 타임라인 |
 | `/attack` | 공격 콘솔: 도청·위조·재전송 실행과 자세한 결과 |
 | `/defense` | 방어 단계 설명과 변경, 시연 전 초기화 |
 | `/history` | 공격 × 방어 결과표, 온도 그래프, 전체 공격 기록 |
 | `/mission` | 단계별 미션과 달성 여부 (공격 기록으로 자동 판단) |
-| `/help`, `/account` | 도움말, 계정과 실험실 연결 상태 |
+| `/help`, `/account` | 도움말, 내 프로필·내 공격 기록과 실험실 연결 상태 |
 
 실험실 화면(`/homee` 이하)은 `src/app/(lab)/` 아래에 있고 사이드바를 `src/app/(lab)/layout.js`에서 함께 씁니다.
 백엔드 호출은 `src/lib/packetlab.js`, 실시간 상태는 `src/hooks/usePacketLab.js`, 화면 문구와 기대 결과표는 `src/lib/labText.js`에 모아 두었습니다.
@@ -62,6 +62,22 @@ npm run dev
 | 4 | TLS (Caddy) | 차단 | 차단 | 차단 |
 
 `server/scripts/selftest.py`가 이 표를 자동으로 확인합니다.
+
+## 학교 계정 로그인 설정 (Supabase)
+
+설정하지 않으면 로그인 없이 누구나 쓸 수 있습니다 (개발용). 수업에서 쓰려면 한 번만 아래를 해 둡니다.
+
+1. [Supabase](https://supabase.com)에서 새 프로젝트를 만듭니다.
+2. **SQL Editor**에 `supabase/migrations/20261207000000_school_login.sql` 내용을 붙여 넣고 실행합니다 (학생 프로필 테이블, 학교 계정만 가입되게 하는 함수).
+3. **Authentication > Hooks**에서 *Before User Created* 훅을 켜고 Postgres 함수 `public.hook_school_email_only`를 고릅니다.
+4. [Google Cloud Console](https://console.cloud.google.com/apis/credentials)에서 OAuth 클라이언트(웹 애플리케이션)를 만듭니다. 승인된 리디렉션 URI에 Supabase의 **Authentication > Sign In / Providers > Google** 화면에 나오는 Callback URL(`https://<프로젝트>.supabase.co/auth/v1/callback`)을 넣습니다. 학교 Google Workspace 안에서만 쓰려면 동의 화면 사용자 유형을 *내부*로 둡니다.
+5. Supabase **Authentication > Sign In / Providers > Google**을 켜고 4의 클라이언트 ID와 보안 비밀을 넣습니다.
+6. Supabase **Authentication > URL Configuration**의 Site URL과 Redirect URLs에 화면 주소의 `/auth/callback`을 넣습니다 (예: `http://10.0.0.5:3000/auth/callback`).
+7. 값 넣기
+   - 화면 `.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Project Settings > API Keys의 publishable 키)
+   - 백엔드 `server/.env`: `SUPABASE_URL` (같은 주소)
+
+학교 계정 확인은 세 곳에서 합니다: 구글 로그인 창(`hd` 힌트), Supabase 가입 훅, 백엔드 토큰 검증. 로그인하면 공격 콘솔에서 실행한 공격이 내 이름으로 저장되고 `/account`에 내 기록이 보입니다.
 
 ## 안전
 

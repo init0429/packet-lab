@@ -22,6 +22,12 @@ ADMIN_KEY = os.getenv("ADMIN_KEY", "")
 DEFAULT_SECRETS = {"DEVICE_TOKEN": "change-me-token", "HMAC_SECRET": "change-me-secret", "PROXY_KEY": "change-me-proxy"}
 USING_DEFAULT_SECRETS = [k for k, v in DEFAULT_SECRETS.items() if globals()[k] == v]
 
+# 학교 구글 계정 로그인 (Supabase). SUPABASE_URL을 비우면 로그인 없이 누구나 쓴다 (개발·selftest용)
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")   # 옛 HS256 프로젝트일 때만 필요
+ALLOWED_EMAIL_DOMAIN = os.getenv("ALLOWED_EMAIL_DOMAIN", "bssm.hs.kr").lower().lstrip("@")
+AUTH_ENABLED = bool(SUPABASE_URL)
+
 MAX_BODY_BYTES = 4096     # ESP32 본문은 수십 바이트. 이보다 크면 받지 않는다
 MAX_SSE_CLIENTS = 100     # 실시간 연결(/api/stream) 최대 개수
 
