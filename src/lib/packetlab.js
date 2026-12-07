@@ -1,4 +1,6 @@
 // PacketLab 백엔드(Python, FastAPI) 호출 모음.
+import { getAccessToken } from "@/lib/supabase";
+
 // 기본 주소: 화면을 연 호스트의 8000번 포트 (예: http://10.0.0.5:3000 으로 열면 http://10.0.0.5:8000)
 // 다른 곳을 쓰려면 .env.local 에 NEXT_PUBLIC_API_URL=http://주소:8000
 
@@ -8,15 +10,41 @@ export function apiBase() {
   return `${window.location.protocol}//${window.location.hostname}:8000`;
 }
 
+// 서버에 ADMIN_KEY를 정했으면 방어 단계 변경·초기화에 이 키가 필요하다. 이 브라우저에만 보관한다.
+const ADMIN_KEY_STORAGE = "packetlab.adminKey";
+
+export function getAdminKey() {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(ADMIN_KEY_STORAGE) ?? "";
+}
+
+export function setAdminKey(key) {
+  if (key) window.localStorage.setItem(ADMIN_KEY_STORAGE, key);
+  else window.localStorage.removeItem(ADMIN_KEY_STORAGE);
+}
+
 async function request(method, path, body) {
+  const headers = {};
+  if (body) headers["Content-Type"] = "application/json";
+  if (method !== "GET") {
+    const key = getAdminKey();
+    if (key) headers["X-Admin-Key"] = key;
+  }
+  // 로그인했으면 학교 계정 토큰을 붙인다 (공격 실행·내 기록에 필요)
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(apiBase() + path, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error?.message ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(data?.error?.message ?? `HTTP ${res.status}`);
+    err.code = data?.error?.code;
+    throw err;
+  }
   return data;
 }
 
@@ -44,6 +72,10 @@ export const getHistory = (seconds = 300) => request("GET", `/api/readings/histo
 export const resetLab = () => request("POST", "/api/reset");
 
 export const getHealth = () => request("GET", "/api/health");
+
+// 내 계정: 이름·이메일과 단계별 내 공격 통계, 내 공격 기록
+export const getMe = () => request("GET", "/api/me");
+export const listMyAttacks = (limit = 50) => request("GET", `/api/me/attacks?limit=${limit}`);
 
 // 실시간 이벤트 구독. 반환값을 호출하면 구독 해제
 // 이벤트: state(처음 1번), reading, packet, attack, defense, timeline, reset

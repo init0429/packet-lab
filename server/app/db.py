@@ -42,7 +42,9 @@ CREATE TABLE IF NOT EXISTS attacks (
     success INTEGER NOT NULL,
     reason TEXT NOT NULL,
     detail TEXT,                       -- JSON
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    user_id TEXT,                      -- 공격한 학생 (Supabase 사용자 id, 로그인 기능이 꺼져 있으면 NULL)
+    user_name TEXT
 );
 CREATE TABLE IF NOT EXISTS nonces (nonce TEXT PRIMARY KEY, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -53,6 +55,13 @@ CREATE INDEX IF NOT EXISTS idx_readings_received ON readings(received_at);
 def init():
     with lock:
         _conn.executescript(SCHEMA)
+        # 예전 DB에 공격한 학생 칸 추가
+        cols = {r["name"] for r in _conn.execute("PRAGMA table_info(attacks)").fetchall()}
+        if "user_id" not in cols:
+            _conn.execute("ALTER TABLE attacks ADD COLUMN user_id TEXT")
+        if "user_name" not in cols:
+            _conn.execute("ALTER TABLE attacks ADD COLUMN user_name TEXT")
+        _conn.execute("CREATE INDEX IF NOT EXISTS idx_attacks_user ON attacks(user_id)")
         _conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES('defense_level', '0')")
 
 
@@ -101,6 +110,7 @@ def attack_row(r):
     if r is None:
         return None
     r = dict(r)
+    r.pop("user_id", None)   # 화면에는 이름만 보낸다
     r["success"] = bool(r["success"])
     r["detail"] = json.loads(r["detail"]) if r["detail"] else None
     return r
