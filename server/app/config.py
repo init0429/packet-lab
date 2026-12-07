@@ -10,9 +10,20 @@ HMAC_SECRET = os.getenv("HMAC_SECRET", "change-me-secret")    # 펌웨어 HMAC_S
 
 PROXY_KEY = os.getenv("PROXY_KEY", "change-me-proxy")         # 4단계: Caddyfile의 X-Proxy-Key와 같게
 
-DB_PATH =os.getenv("DB_PATH", "packetlab.db")
+DB_PATH = os.getenv("DB_PATH", "packetlab.db")
 CAPTURE_IFACE = os.getenv("CAPTURE_IFACE", "")        # 예: wlan0. 비우면 패킷 캡처를 끈다
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+
+# 방어 단계 변경·초기화에 필요한 관리자 키. 비우면 누구나 바꿀 수 있다 (수업 중 학생이 직접 단계를 바꾸는 경우).
+# 정하면 화면에서 이 키를 입력한 사람만 단계를 바꾸고 초기화할 수 있다.
+ADMIN_KEY = os.getenv("ADMIN_KEY", "")
+
+# 저장소에 공개된 기본값. 실제 수업에서 이 값을 그대로 쓰면 저장소를 본 누구나 1~4단계를 뚫을 수 있다.
+DEFAULT_SECRETS = {"DEVICE_TOKEN": "change-me-token", "HMAC_SECRET": "change-me-secret", "PROXY_KEY": "change-me-proxy"}
+USING_DEFAULT_SECRETS = [k for k, v in DEFAULT_SECRETS.items() if globals()[k] == v]
+
+MAX_BODY_BYTES = 4096     # ESP32 본문은 수십 바이트. 이보다 크면 받지 않는다
+MAX_SSE_CLIENTS = 100     # 실시간 연결(/api/stream) 최대 개수
 
 # 공격 모듈은 이 주소로만 요청을 보낸다. 다른 기기나 네트워크를 대상으로 쓸 수 없게 코드에 고정한다.
 ATTACK_TARGET = f"http://127.0.0.1:{PORT}/api/readings"

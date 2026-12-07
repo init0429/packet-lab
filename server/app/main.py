@@ -8,12 +8,14 @@ ESP32  ── POST /api/readings ──▶ 이 서버 (검증 → 저장)
 Next.js 화면 ◀── REST + SSE(/api/stream)
 """
 import asyncio
+import hmac
 import json
 import logging
+import math
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -32,12 +34,39 @@ async def lifespan(app: FastAPI):
     broker.attach(asyncio.get_running_loop())
     capture.start()
     log.info("PacketLab 서버 시작: 포트 %s, 방어 %s단계, 캡처 %s", config.PORT, db.get_level(), capture.status)
+    if config.USING_DEFAULT_SECRETS:
+        log.warning("기본 비밀값 사용 중: %s. 저장소를 본 누구나 1~4단계를 뚫을 수 있으니 .env에서 바꾸세요",
+                    ", ".join(config.USING_DEFAULT_SECRETS))
+    if not config.ADMIN_KEY:
+        log.warning("ADMIN_KEY가 비어 있음: 네트워크의 누구나 방어 단계를 바꾸고 기록을 지울 수 있음")
     yield
     capture.stop()
 
 
 app = FastAPI(title="PacketLab", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["GET", "POST", "PUT"],
+                   allow_headers=["Content-Type", "X-Admin-Key"])
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
+def require_admin(request: Request):
+    """ADMIN_KEY를 정했으면 X-Admin-Key 헤더가 같아야 한다."""
+    if not config.ADMIN_KEY:
+        return
+    if not hmac.compare_digest(request.headers.get("x-admin-key", "").encode(), config.ADMIN_KEY.encode()):
+        raise HTTPException(status_code=401, detail="ADMIN_REQUIRED")
+
+
+def clamp_limit(limit: int) -> int:
+    # SQLite는 LIMIT -1을 '제한 없음'으로 해석하므로 아래쪽도 막는다
+    return max(1, min(limit, 200))
 
 
 def error(status, code, message, level):
@@ -53,15 +82,22 @@ def error(status, code, message, level):
 @app.post("/api/readings")
 async def post_reading(request: Request):
     received_at = time.time()
-    raw = (await request.body()).decode("utf-8", "replace")
-    headers = {k.lower(): v for k, v in request.headers.items()}
-    is_attack = headers.get("x-packetlab-attack") == config.ATTACK_MARK
     level = db.get_level()
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > config.MAX_BODY_BYTES:
+            return error(413, "TOO_LARGE", f"본문이 너무 큼 (최대 {config.MAX_BODY_BYTES}바이트)", level)
+    raw = body.decode("utf-8", "replace")
+    headers = {k.lower(): v for k, v in request.headers.items()}
+    is_attack = hmac.compare_digest(headers.get("x-packetlab-attack", "").encode(), config.ATTACK_MARK.encode())
     ip = request.client.host if request.client else None
 
     try:
         data = json.loads(raw)
         temperature, humidity = float(data["temperature"]), float(data["humidity"])
+        if not (math.isfinite(temperature) and math.isfinite(humidity)):
+            raise ValueError("NaN/Infinity")
     except Exception:
         if not is_attack:
             core.note_device_request(ip, headers, raw, "BAD_BODY")
@@ -79,6 +115,8 @@ async def post_reading(request: Request):
     attack_type = None
     if is_attack:
         attack_type = headers.get("x-packetlab-attack-type")
+        if attack_type not in ("forge", "replay"):
+            attack_type = None
     else:
         core.note_device_request(ip, headers, raw, None)
 
@@ -97,7 +135,7 @@ async def post_reading(request: Request):
 @app.get("/api/health")
 def health():
     return {"ok": True, "capture": capture.status, "capture_error": capture.error,
-            "capture_iface": config.CAPTURE_IFACE or None}
+            "capture_iface": config.CAPTURE_IFACE or None, "admin_required": bool(config.ADMIN_KEY)}
 
 
 @app.get("/api/state")
@@ -124,7 +162,7 @@ def get_defense():
     return {"defense_level": db.get_level()}
 
 
-@app.put("/api/defense")
+@app.put("/api/defense", dependencies=[Depends(require_admin)])
 def put_defense(body: DefenseIn):
     db.set_level(body.level)
     broker.publish("defense", {"defense_level": body.level})
@@ -133,8 +171,8 @@ def put_defense(body: DefenseIn):
 
 class AttackIn(BaseModel):
     type: str = Field(pattern="^(sniff|forge|replay)$")
-    temperature: float | None = 40.0
-    humidity: float | None = None
+    temperature: float | None = Field(40.0, ge=-100, le=200, allow_inf_nan=False)
+    humidity: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
 
 
 @app.post("/api/attacks")
@@ -145,7 +183,7 @@ def post_attack(body: AttackIn):
 
 @app.get("/api/attacks")
 def list_attacks(limit: int = 20):
-    return [db.attack_row(r) for r in db.query("SELECT * FROM attacks ORDER BY id DESC LIMIT ?", (min(limit, 200),))]
+    return [db.attack_row(r) for r in db.query("SELECT * FROM attacks ORDER BY id DESC LIMIT ?", (clamp_limit(limit),))]
 
 
 @app.get("/api/attacks/stats")
@@ -163,10 +201,10 @@ def latest_packet():
 
 @app.get("/api/packets")
 def list_packets(limit: int = 20):
-    return [db.packet_row(r) for r in db.query("SELECT * FROM packets ORDER BY id DESC LIMIT ?", (min(limit, 200),))]
+    return [db.packet_row(r) for r in db.query("SELECT * FROM packets ORDER BY id DESC LIMIT ?", (clamp_limit(limit),))]
 
 
-@app.post("/api/reset")
+@app.post("/api/reset", dependencies=[Depends(require_admin)])
 def post_reset():
     core.reset()
     return {"ok": True, "defense_level": 0}
@@ -174,6 +212,8 @@ def post_reset():
 
 @app.get("/api/stream")
 async def stream(request: Request):
+    if len(broker.subscribers) >= config.MAX_SSE_CLIENTS:
+        return error(503, "TOO_MANY_CLIENTS", "실시간 연결이 너무 많음: 잠시 뒤 다시 시도", db.get_level())
     q = broker.subscribe()
 
     async def gen():
@@ -196,5 +236,8 @@ async def stream(request: Request):
 
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
+    if exc.detail == "ADMIN_REQUIRED":
+        return JSONResponse(status_code=401, content={"error": {
+            "code": "ADMIN_REQUIRED", "message": "관리자 키가 없거나 틀림: 방어 설정 화면에서 관리자 키를 입력하세요"}})
     return JSONResponse(status_code=exc.status_code,
                         content={"error": {"code": "HTTP_ERROR", "message": str(exc.detail)}})

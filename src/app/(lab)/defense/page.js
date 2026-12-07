@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import usePacketLab from "@/hooks/usePacketLab";
-import { resetLab, setDefense } from "@/lib/packetlab";
+import { getAdminKey, getHealth, resetLab, setAdminKey, setDefense } from "@/lib/packetlab";
 import { ATTACK_NAMES, ATTACK_TYPES, DEFENSE_INFO, EXPECTED, defenseSteps } from "@/lib/labText";
 import { Badge, PageTitle, Panel } from "@/components/Panel";
 
@@ -13,6 +13,31 @@ export default function DefensePage() {
   const [busy, setBusy] = useState(false);
   const level = lab.state?.defense_level ?? 0;
   const lastError = lab.state?.device?.last_error;
+  const [adminRequired, setAdminRequired] = useState(false);
+  const [keyInput, setKeyInput] = useState("");
+  const [hasKey, setHasKey] = useState(false);
+
+  useEffect(() => {
+    getHealth()
+      .then((h) => {
+        setAdminRequired(Boolean(h?.admin_required));
+        setHasKey(Boolean(getAdminKey()));
+      })
+      .catch(() => {});
+  }, []);
+
+  function saveKey(e) {
+    e.preventDefault();
+    setAdminKey(keyInput.trim());
+    setHasKey(Boolean(keyInput.trim()));
+    setKeyInput("");
+    setError("");
+  }
+
+  function clearKey() {
+    setAdminKey("");
+    setHasKey(false);
+  }
 
   async function act(fn) {
     setBusy(true);
@@ -21,6 +46,7 @@ export default function DefensePage() {
       await fn();
       await lab.refresh();
     } catch (e) {
+      if (e.code === "ADMIN_REQUIRED") setAdminRequired(true);
       setError(e.message);
     } finally {
       setBusy(false);
@@ -45,6 +71,34 @@ export default function DefensePage() {
           시연 전 초기화
         </button>
       </PageTitle>
+
+      {adminRequired && (
+        <form onSubmit={saveKey} className="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700">
+          <span className="font-semibold">관리자 키</span>
+          {hasKey ? (
+            <>
+              <span>이 브라우저에 저장돼 있어요.</span>
+              <button type="button" onClick={clearKey} className="rounded-full border border-slate-300 bg-white px-3 py-1 cursor-pointer hover:bg-slate-50">
+                지우기
+              </button>
+            </>
+          ) : (
+            <>
+              <span>단계를 바꾸거나 초기화하려면 서버의 ADMIN_KEY를 입력하세요.</span>
+              <input
+                type="password"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                autoComplete="off"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1"
+              />
+              <button type="submit" className="rounded-full bg-blue-700 px-3 py-1 font-semibold text-white cursor-pointer hover:bg-blue-800">
+                저장
+              </button>
+            </>
+          )}
+        </form>
+      )}
 
       {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-900">변경 실패: {error}</p>}
       {lastError && (

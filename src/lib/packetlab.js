@@ -8,15 +8,38 @@ export function apiBase() {
   return `${window.location.protocol}//${window.location.hostname}:8000`;
 }
 
+// 서버에 ADMIN_KEY를 정했으면 방어 단계 변경·초기화에 이 키가 필요하다. 이 브라우저에만 보관한다.
+const ADMIN_KEY_STORAGE = "packetlab.adminKey";
+
+export function getAdminKey() {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(ADMIN_KEY_STORAGE) ?? "";
+}
+
+export function setAdminKey(key) {
+  if (key) window.localStorage.setItem(ADMIN_KEY_STORAGE, key);
+  else window.localStorage.removeItem(ADMIN_KEY_STORAGE);
+}
+
 async function request(method, path, body) {
+  const headers = {};
+  if (body) headers["Content-Type"] = "application/json";
+  if (method !== "GET") {
+    const key = getAdminKey();
+    if (key) headers["X-Admin-Key"] = key;
+  }
   const res = await fetch(apiBase() + path, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error?.message ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(data?.error?.message ?? `HTTP ${res.status}`);
+    err.code = data?.error?.code;
+    throw err;
+  }
   return data;
 }
 

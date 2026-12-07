@@ -14,6 +14,9 @@ from .events import broker
 
 log = logging.getLogger("packetlab.capture")
 
+MAX_FLOWS = 256     # 동시에 재조립하는 TCP 흐름 수
+MAX_BODY = 16384    # 재조립할 본문 최대 크기
+
 
 class Capture:
     def __init__(self):
@@ -99,6 +102,8 @@ class Capture:
         with self.lock:
             for k in [k for k, f in self.flows.items() if now - f["started"] > 10]:
                 del self.flows[k]
+            if key not in self.flows and len(self.flows) >= MAX_FLOWS:
+                return   # 조각을 끝내지 않는 연결이 쏟아져도 메모리가 늘지 않게
             flow = self.flows.setdefault(key, {"buf": b"", "seqs": set(), "frames": [], "started": now,
                                                 "first_at": captured_at})
             if seq in flow["seqs"]:   # 재전송된 TCP 조각은 한 번만
@@ -121,7 +126,13 @@ class Capture:
             for line in head.split("\r\n")[1:]:
                 k, _, v = line.partition(":")
                 if k.strip().lower() == "content-length":
-                    length = int(v.strip() or 0)
+                    try:
+                        length = int(v.strip() or 0)
+                    except ValueError:
+                        length = -1
+            if not 0 <= length <= MAX_BODY:   # 이상한 길이로 버퍼를 끝없이 키우지 못하게
+                del self.flows[key]
+                return
             body = buf[end + 4:end + 4 + length]
             if len(body) < length:
                 return
