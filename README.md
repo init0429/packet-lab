@@ -79,6 +79,38 @@ npm run dev
 
 학교 계정 확인은 세 곳에서 합니다: 구글 로그인 창(`hd` 힌트), Supabase 가입 훅, 백엔드 토큰 검증. 로그인하면 공격 콘솔에서 실행한 공격이 내 이름으로 저장되고 `/account`에 내 기록이 보입니다.
 
+## 배포 (도메인 + Caddy)
+
+학교 서버 한 대(예: `10.150.1.30`)에서 백엔드·화면·Caddy를 모두 돌리고, 도메인 하나로 들어가게 하는 방법입니다.
+`npm start`만 하면 화면은 **3000번 포트**에서만 열리기 때문에 `http://도메인`(80번)으로는 들어가지지 않습니다. Caddy가 80번을 받아 화면(3000)과 API(8000)로 나눠 줍니다.
+
+```
+브라우저 ── http://도메인 ──▶ Caddy :80 ─┬─ /api/*  ──▶ FastAPI :8000
+                                          └─ 나머지 ──▶ Next.js :3000
+ESP32 0~3단계 ── http://IP:8000/api/readings ──▶ FastAPI
+ESP32 4단계  ── https://IP/api/readings ──▶ Caddy :443 (tls internal, X-Proxy-Key 추가) ──▶ FastAPI
+```
+
+1. **DNS**: A 레코드를 서버 IP로 (예: `패킷.실험실.웹.한국 → 10.150.1.30`). 내부 IP라 학교 네트워크 안에서만 열립니다.
+2. **Caddy 설치**: [공식 설치 안내](https://caddyserver.com/docs/install)의 Debian/Raspberry Pi 방법 (`apt install caddy`).
+3. **`server/.env`** (`server/.env.example` 참고)
+   - `SITE_DOMAIN=xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e` (한글 도메인은 퓨니코드로. `python3 -c "print('패킷.실험실.웹.한국'.encode('idna').decode())"`)
+   - `PI_IP=10.150.1.30`, `PROXY_KEY`, `DEVICE_TOKEN`, `HMAC_SECRET`은 기본값에서 바꾸기
+4. **화면 빌드**: 저장소 루트 `.env.local`에 `NEXT_PUBLIC_API_URL=/` (+ 로그인을 쓰면 Supabase 값) 적고 `npm ci && npm run build`. `NEXT_PUBLIC_` 값을 바꾸면 다시 빌드해야 합니다.
+5. **서비스 등록** (`deploy/` 파일 안의 `/home/pi/packet-lab`과 `User=pi`를 실제 값으로 바꾼 뒤)
+   ```bash
+   sudo cp deploy/packetlab-api.service deploy/packetlab-web.service /etc/systemd/system/
+   sudo mkdir -p /etc/systemd/system/caddy.service.d
+   sudo cp deploy/caddy-override.conf /etc/systemd/system/caddy.service.d/packetlab.conf
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now packetlab-api packetlab-web
+   sudo systemctl restart caddy
+   ```
+6. **확인**: `curl -I http://localhost:3000`, `curl http://localhost:8000/api/health`, 그리고 `http://패킷.실험실.웹.한국`. 로그는 `journalctl -u packetlab-web -u packetlab-api -u caddy -f`.
+7. **로그인을 쓰면**: Supabase URL Configuration의 Site URL과 Redirect URLs에 `http://패킷.실험실.웹.한국/auth/callback`을 넣습니다.
+
+대시보드는 HTTP입니다. 내부 IP라 Let's Encrypt 인증서를 받을 수 없기 때문입니다 (공개 IP가 생기면 `SITE_DOMAIN` 앞의 `http://`만 지우면 Caddy가 자동으로 HTTPS를 붙입니다). 방화벽을 쓰면 80, 443, 8000번을 엽니다.
+
 ## 안전
 
 공격 모듈은 `127.0.0.1`의 이 서버로만 요청을 보내도록 코드에 고정되어 있습니다. 다른 기기나 네트워크를 대상으로 쓸 수 없습니다.
