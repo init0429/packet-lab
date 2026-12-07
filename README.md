@@ -116,8 +116,8 @@ systemctl status caddy packetlab-web packetlab-api --no-pager   # 셋 다 active
 journalctl -u caddy -n 30 --no-pager                            # Caddy 실패 이유
 sudo ss -ltnp | grep -E ':(80|443|3000|8000) '                  # 80·443은 caddy, 3000은 node, 8000은 python
 curl -I http://127.0.0.1:3000                                   # 화면 자체
-curl -I -H "Host: xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e" http://127.0.0.1/# Caddy를 거친 화면
-getent hosts xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e# 접속하는 PC에서: 서버 IP가 나오는지
+curl -I -H "Host: xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e" http://127.0.0.1/   # Caddy를 거친 화면
+getent hosts xn--7r7br8b.xn--3v4ba966l.xn--yq5b.xn--3e0b707e   # 접속하는 PC에서: 서버 IP가 나오는지
 ```
 - `status=203/EXEC`: `ExecStart`의 파일을 실행할 수 없음 (node 경로, `run.sh` 권한)
 - Caddy `permission denied`: Caddyfile을 `/etc/caddy`로 복사했는지
