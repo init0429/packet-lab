@@ -29,6 +29,9 @@ def note_device_request(ip, headers, raw, error=None):
         _device["ip"] = ip
         _device["last_seen"] = time.time()
         _device["last_error"] = error
+        if error == "BAD_BODY":
+            # 측정값 형식이 아닌 요청은 공격 재료로 남기지 않는다 (위조할 값이 없음)
+            return
         _device["last_request"] = {
             "headers": {h: headers[h] for h in COPY_HEADERS if h in headers},
             "body": raw,

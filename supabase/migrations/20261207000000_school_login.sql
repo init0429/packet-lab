@@ -21,6 +21,7 @@ begin
 end;
 $$;
 
+grant usage on schema public to supabase_auth_admin;
 grant execute on function public.hook_school_email_only to supabase_auth_admin;
 revoke execute on function public.hook_school_email_only from authenticated, anon, public;
 

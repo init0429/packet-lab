@@ -91,10 +91,20 @@ def run(kind: str, temperature=None, humidity=None, user=None):
 
     elif kind in ("forge", "replay"):
         m, why = _material()
-        if m is None:
+        body = None
+        if m is not None:
+            body = m["body"]
+            if kind == "forge":
+                try:
+                    body = _forge_body(m["body"], temperature, humidity)
+                except (ValueError, KeyError, TypeError):
+                    body = None
+                    why = "엿본 본문이 측정값 형식이 아니라 값을 바꿀 수 없음: ESP32가 다시 보낸 뒤 재시도"
+        if body is None:
             success, reason = False, why
+            if m is not None:
+                detail = {"origin": m["origin"]}
         else:
-            body = _forge_body(m["body"], temperature, humidity) if kind == "forge" else m["body"]
             status, resp = _send(kind, m["headers"], body)
             success = status == 200
             if success:
