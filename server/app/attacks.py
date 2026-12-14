@@ -115,6 +115,8 @@ def run(kind: str, temperature=None, humidity=None, user=None):
             detail = {
                 "sent_headers": {k: v for k, v in m["headers"].items() if k in core.COPY_HEADERS},
                 "sent_body": body,
+                # 위조라면 바꾸기 전 원래 본문도 남겨 화면에서 비교해 보게 한다
+                "original_body": m["body"] if kind == "forge" else None,
                 "status": status,
                 "error_code": (resp.get("error") or {}).get("code"),
                 "reading_id": resp.get("id") if success else None,

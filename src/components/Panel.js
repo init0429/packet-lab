@@ -1,4 +1,5 @@
 // 실험실 화면에서 쓰는 흰 상자와 제목 줄
+import { attackOutcome } from "@/lib/labText";
 
 export function PageTitle({ title, description, children }) {
   return (
@@ -46,9 +47,12 @@ export function Badge({ children, tone = "slate" }) {
   );
 }
 
-// 공격 결과 배지: 성공은 빨강(공격자가 이김), 차단은 파랑(방어가 이김)
-export function ResultBadge({ success }) {
-  return <Badge tone={success ? "red" : "blue"}>{success ? "성공" : "차단"}</Badge>;
+// 공격 결과 배지: 성공은 빨강(공격자가 이김), 차단은 파랑(방어가 이김),
+// 준비 안 됨은 노랑(엿볼 패킷이 없어 공격 자체를 못 함). attack을 넘기면 셋을 구분한다
+export function ResultBadge({ success, attack }) {
+  if (attack && attackOutcome(attack) === "not_ready") return <Badge tone="amber">준비 안 됨</Badge>;
+  const ok = attack ? attack.success : success;
+  return <Badge tone={ok ? "red" : "blue"}>{ok ? "성공" : "차단"}</Badge>;
 }
 
 export function Empty({ children }) {
