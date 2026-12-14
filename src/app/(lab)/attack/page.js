@@ -91,7 +91,8 @@ export default function AttackPage() {
     setRunning(type);
     setError("");
     try {
-      const options = { temperature: Number(temperature) };
+      // 칸을 비우면 원래 값을 그대로 둔다 (null이면 서버가 엿본 값을 쓴다)
+      const options = { temperature: temperature === "" ? null : Number(temperature) };
       if (humidity !== "") options.humidity = Number(humidity);
       setResult(await runAttack(type, options));
       await lab.refresh();
@@ -124,6 +125,7 @@ export default function AttackPage() {
                     type="number"
                     step="0.1"
                     value={temperature}
+                    placeholder="그대로"
                     onChange={(e) => setTemperature(e.target.value)}
                     className="rounded-lg border border-slate-300 px-3 py-2 font-mono font-normal"
                   />

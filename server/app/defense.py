@@ -24,6 +24,11 @@ def sign(message: str) -> str:
     return hmac.new(config.HMAC_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
+def _same(a: str, b: str) -> bool:
+    # 헤더에 ASCII가 아닌 글자가 들어 있으면 문자열끼리 compare_digest가 TypeError(서버 500)를 내므로 바이트로 비교한다
+    return hmac.compare_digest(a.encode("utf-8", "surrogateescape"), b.encode("utf-8", "surrogateescape"))
+
+
 def verify(level: int, headers, raw: str, now: float | None = None) -> Verdict:
     now = time.time() if now is None else now
 
@@ -31,19 +36,19 @@ def verify(level: int, headers, raw: str, now: float | None = None) -> Verdict:
         return Verdict(True)
 
     if level == 1:
-        if hmac.compare_digest(headers.get("x-device-token", ""), config.DEVICE_TOKEN):
+        if _same(headers.get("x-device-token", ""), config.DEVICE_TOKEN):
             return Verdict(True)
         return Verdict(False, 401, "BAD_TOKEN", "토큰이 없거나 틀림")
 
     sig = headers.get("x-signature", "")
     if level == 2:
-        if hmac.compare_digest(sig, sign(raw)):
+        if _same(sig, sign(raw)):
             return Verdict(True)
         return Verdict(False, 401, "BAD_SIGNATURE", "서명이 맞지 않음: 비밀 키 없이는 올바른 서명을 만들 수 없음")
 
     # 3·4단계
     ts, nonce = headers.get("x-timestamp", ""), headers.get("x-nonce", "")
-    if not hmac.compare_digest(sig, sign(f"{ts}.{nonce}.{raw}")):
+    if not _same(sig, sign(f"{ts}.{nonce}.{raw}")):
         return Verdict(False, 401, "BAD_SIGNATURE", "서명이 맞지 않음: 본문·시각·번호 중 하나라도 바뀌면 서명이 달라짐")
     try:
         age = now - int(ts)
@@ -53,7 +58,7 @@ def verify(level: int, headers, raw: str, now: float | None = None) -> Verdict:
         return Verdict(False, 409, "STALE", f"{int(age)}초 전 요청: {config.STALE_SECONDS}초가 지나 거부")
     # 4단계: Caddy(HTTPS)를 거친 요청만 받는다. Caddy가 붙여 주는 비밀 헤더로 확인한다.
     # (X-Forwarded-Proto는 누구나 직접 붙일 수 있어 근거가 못 된다)
-    if level == 4 and not hmac.compare_digest(headers.get("x-proxy-key", ""), config.PROXY_KEY):
+    if level == 4 and not _same(headers.get("x-proxy-key", ""), config.PROXY_KEY):
         return Verdict(False, 400, "NOT_HTTPS", "4단계에서는 암호화 연결(HTTPS)로만 받음")
     if not db.use_nonce(nonce, now):
         return Verdict(False, 409, "NONCE_REUSED", "이미 쓴 일회용 번호: 같은 요청을 다시 보낸 것")

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CircleCheck, Circle } from "lucide-react";
 import usePacketLab from "@/hooks/usePacketLab";
-import { listAttacks, setDefense } from "@/lib/packetlab";
+import { listAttacks, listMyAttacks, setDefense } from "@/lib/packetlab";
+import { authEnabled } from "@/lib/supabase";
 import { ATTACK_NAMES } from "@/lib/labText";
 import { PageTitle, Panel } from "@/components/Panel";
 
@@ -72,12 +73,23 @@ const MISSIONS = [
 export default function MissionPage() {
   const lab = usePacketLab();
   const [records, setRecords] = useState([]);
+  const [error, setError] = useState("");
   const lastId = lab.state?.last_attack?.id;
   const level = lab.state?.defense_level ?? 0;
 
+  // 로그인 기능이 켜져 있으면 내 공격 기록으로, 꺼져 있으면 실험실 전체 기록으로 완료를 판단한다
   useEffect(() => {
-    listAttacks(200).then(setRecords).catch(() => {});
+    (authEnabled ? listMyAttacks(200) : listAttacks(200)).then(setRecords).catch(() => {});
   }, [lastId]);
+
+  function changeLevel(lvl) {
+    setDefense(lvl)
+      .then(() => {
+        setError("");
+        return lab.refresh();
+      })
+      .catch((e) => setError(e.message));
+  }
 
   const results = MISSIONS.map((m) => records.some(m.done));
   const doneCount = results.filter(Boolean).length;
@@ -89,6 +101,8 @@ export default function MissionPage() {
           {doneCount} / {MISSIONS.length} 완료
         </span>
       </PageTitle>
+
+      {error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-900">단계 변경 실패: {error}</p>}
 
       <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-200">
         <div className="h-full bg-green-600 transition-all" style={{ width: `${(doneCount / MISSIONS.length) * 100}%` }} />
@@ -118,7 +132,7 @@ export default function MissionPage() {
                       {level !== m.level && (
                         <button
                           type="button"
-                          onClick={() => setDefense(m.level).then(lab.refresh).catch(() => {})}
+                          onClick={() => changeLevel(m.level)}
                           className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 cursor-pointer hover:bg-slate-100"
                         >
                           {m.level}단계로 바꾸기
@@ -139,7 +153,7 @@ export default function MissionPage() {
         })}
       </ol>
 
-      <p className="mt-4 text-xs text-slate-400">완료 여부는 공격 기록으로 판단해요. 방어 설정의 &quot;시연 전 초기화&quot;를 누르면 처음부터 다시 시작해요.</p>
+      <p className="mt-4 text-xs text-slate-400">완료 여부는 {authEnabled ? "내" : "실험실 전체"} 공격 기록으로 판단해요. 방어 설정의 &quot;시연 전 초기화&quot;를 누르면 처음부터 다시 시작해요.</p>
     </>
   );
 }

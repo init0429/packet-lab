@@ -240,9 +240,9 @@ def post_reset():
 async def stream(request: Request):
     if len(broker.subscribers) >= config.MAX_SSE_CLIENTS:
         return error(503, "TOO_MANY_CLIENTS", "실시간 연결이 너무 많음: 잠시 뒤 다시 시도", db.get_level())
-    q = broker.subscribe()
-
     async def gen():
+        # 응답이 시작될 때 구독한다. 그 전에 연결이 끊겨 gen이 한 번도 돌지 않으면 finally가 안 불려 구독이 새기 때문
+        q = broker.subscribe()
         try:
             yield f"event: state\ndata: {core.to_json(core.state())}\n\n"
             while True:

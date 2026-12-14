@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Wifi, WifiOff, Server, ShieldCheck, Thermometer, Lock, LockOpen, Eye, Pencil, RotateCcw } from "lucide-react";
 import usePacketLab from "@/hooks/usePacketLab";
-import { ATTACK_NAMES, defenseSteps } from "@/lib/labText";
+import { ATTACK_NAMES, defenseSteps, fmt } from "@/lib/labText";
 import { getLatestPacket, listAttacks, runAttack, setDefense } from "@/lib/packetlab";
 
 const legends = [
@@ -20,8 +20,6 @@ const quickAttacks = [
   { type: "forge", icon: Pencil },
   { type: "replay", icon: RotateCcw },
 ];
-
-const fmt = (v, digits) => (typeof v === "number" ? v.toFixed(digits) : "--");
 
 // LED 규칙(Notion 4번)과 같은 우선순위: 통신 두절 > 위조당함 > 방어 성공 > 일치
 const STATUS = {
@@ -113,6 +111,7 @@ export default function Home() {
   const [savedPacket, setSavedPacket] = useState(null);
   const [running, setRunning] = useState(false);
   const [attackError, setAttackError] = useState("");
+  const [defenseError, setDefenseError] = useState("");
 
   // 공격 버튼을 누르면 서버에 실행을 요청하고, 끝나면 상태를 다시 불러온다
   async function handleAttack(type) {
@@ -249,7 +248,14 @@ export default function Home() {
               <button
                 key={step.level}
                 type="button"
-                onClick={() => setDefense(step.level).then(lab.refresh).catch(() => {})}
+                onClick={() =>
+                  setDefense(step.level)
+                    .then(() => {
+                      setDefenseError("");
+                      return lab.refresh();
+                    })
+                    .catch((e) => setDefenseError(e.message))
+                }
                 className={`break-keep rounded-xl border px-2 py-4 text-base cursor-pointer ${
                   step.level === level
                     ? "border-blue-700 bg-blue-700 text-white"
@@ -261,6 +267,12 @@ export default function Home() {
               </button>
             ))}
           </div>
+          {defenseError && (
+            <p className="mt-3 rounded-xl bg-red-50 px-4 py-2 text-sm text-red-900">
+              변경 실패: {defenseError}{" "}
+              <Link href="/defense" className="underline underline-offset-4">방어 설정 →</Link>
+            </p>
+          )}
         </section>
 
         {/* 아래 줄: 박스를 옆으로 나란히 */}
