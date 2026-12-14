@@ -12,7 +12,9 @@ import hmac
 import json
 import logging
 import math
+import threading
 import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -212,8 +214,37 @@ class AttackIn(BaseModel):
     humidity: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
 
 
+_attack_log: dict[str, deque] = defaultdict(deque)
+_attack_lock = threading.Lock()
+
+
+def _attack_allowed(key: str) -> bool:
+    """공격 연타 제한: 1분에 config.ATTACKS_PER_MINUTE번까지.
+    공격 한 번이 DB 기록과 모든 화면의 새로고침을 일으키므로, 스크립트로 수천 번 보내 수업을 멈추지 못하게 한다."""
+    limit = config.ATTACKS_PER_MINUTE
+    if limit <= 0:
+        return True
+    now = time.monotonic()
+    with _attack_lock:
+        q = _attack_log[key]
+        while q and q[0] < now - 60:
+            q.popleft()
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        if len(_attack_log) > 2000:   # 오래된 키 정리
+            for k in [k for k, v in _attack_log.items() if not v or v[-1] < now - 60]:
+                del _attack_log[k]
+        return True
+
+
 @app.post("/api/attacks")
-def post_attack(body: AttackIn, user: User | None = Depends(require_user)):
+def post_attack(body: AttackIn, request: Request, user: User | None = Depends(require_user)):
+    if user is not ADMIN_USER:
+        key = f"user:{user.id}" if user is not None else f"ip:{auth.client_ip(request)}"
+        if not _attack_allowed(key):
+            return error(429, "TOO_MANY_ATTACKS", f"공격을 너무 빨리 보냄: 1분에 {config.ATTACKS_PER_MINUTE}번까지",
+                         db.get_level(lab_scope(user)))
     # 동기 함수라 별도 스레드에서 돌고, 그동안 이벤트 루프가 공격 요청(/api/readings)을 받을 수 있다
     return attacks.run(body.type, body.temperature, body.humidity, user, lab_scope(user))
 
@@ -290,13 +321,22 @@ def post_reset_all():
     return {"ok": True, "defense_level": 0, "scope": "all"}
 
 
+_sse_per_ip: dict[str, int] = defaultdict(int)   # 이벤트 루프 안에서만 바뀐다
+
+
 @app.get("/api/stream")
 async def stream(request: Request):
     if len(broker.subscribers) >= config.MAX_SSE_CLIENTS:
         return error(503, "TOO_MANY_CLIENTS", "실시간 연결이 너무 많음: 잠시 뒤 다시 시도", db.get_level())
+    # 한 기기가 연결을 잔뜩 열어 다른 학생의 실시간 화면을 막지 못하게 IP마다 개수를 제한한다
+    ip = auth.client_ip(request)
+    if _sse_per_ip[ip] >= config.MAX_SSE_PER_IP:
+        return error(429, "TOO_MANY_CLIENTS", "이 기기의 실시간 연결이 너무 많음: 안 쓰는 탭을 닫으세요", db.get_level())
+
     async def gen():
         # 응답이 시작될 때 구독한다. 그 전에 연결이 끊겨 gen이 한 번도 돌지 않으면 finally가 안 불려 구독이 새기 때문
         q = broker.subscribe()
+        _sse_per_ip[ip] += 1
         try:
             # EventSource는 로그인 토큰을 못 보내므로, 학생별 실습이면 공용 값만 담은 상태를 보낸다
             # (화면은 곧바로 /api/state를 토큰과 함께 다시 불러온다)
@@ -312,6 +352,9 @@ async def stream(request: Request):
                     yield ": keep-alive\n\n"
         finally:
             broker.unsubscribe(q)
+            _sse_per_ip[ip] -= 1
+            if _sse_per_ip[ip] <= 0:
+                del _sse_per_ip[ip]
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

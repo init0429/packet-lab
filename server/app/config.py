@@ -30,6 +30,11 @@ AUTH_ENABLED = bool(SUPABASE_URL)
 
 MAX_BODY_BYTES = 4096     # ESP32 본문은 수십 바이트. 이보다 크면 받지 않는다
 MAX_SSE_CLIENTS = 100     # 실시간 연결(/api/stream) 최대 개수
+MAX_SSE_PER_IP = int(os.getenv("MAX_SSE_PER_IP", "10"))          # 한 기기(IP)가 열 수 있는 실시간 연결 수
+ATTACKS_PER_MINUTE = int(os.getenv("ATTACKS_PER_MINUTE", "60"))  # 학생(로그인 꺼짐: IP) 한 명이 1분에 실행할 수 있는 공격 수. 0이면 제한 없음
+
+# 로그인 방식 제한: 이 방식으로 만든 계정만 받는다 (Supabase app_metadata.provider). 비우면 확인하지 않음
+ALLOWED_PROVIDERS = {p.strip() for p in os.getenv("ALLOWED_PROVIDERS", "google").split(",") if p.strip()}
 
 # 공격 모듈은 이 주소로만 요청을 보낸다. 다른 기기나 네트워크를 대상으로 쓸 수 없게 코드에 고정한다.
 ATTACK_TARGET = f"http://127.0.0.1:{PORT}/api/readings"
