@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS readings (
     defense_level INTEGER NOT NULL,
     client_ip TEXT,
     received_at REAL NOT NULL,
-    stored_at REAL NOT NULL
+    stored_at REAL NOT NULL,
+    user_id TEXT                       -- 공격으로 들어간 값이면 그 학생 (ESP32 값과 공용 공격이면 NULL)
 );
 CREATE TABLE IF NOT EXISTS packets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +49,8 @@ CREATE TABLE IF NOT EXISTS attacks (
 );
 CREATE TABLE IF NOT EXISTS nonces (nonce TEXT PRIMARY KEY, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- 학생별 방어 단계 (로그인 기능이 켜져 있을 때). settings의 defense_level은 실제 ESP32 전송 단계
+CREATE TABLE IF NOT EXISTS lab_levels (user_id TEXT PRIMARY KEY, level INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_readings_received ON readings(received_at);
 """
 
@@ -62,6 +65,9 @@ def init():
         if "user_name" not in cols:
             _conn.execute("ALTER TABLE attacks ADD COLUMN user_name TEXT")
         _conn.execute("CREATE INDEX IF NOT EXISTS idx_attacks_user ON attacks(user_id)")
+        rcols = {r["name"] for r in _conn.execute("PRAGMA table_info(readings)").fetchall()}
+        if "user_id" not in rcols:
+            _conn.execute("ALTER TABLE readings ADD COLUMN user_id TEXT")
         _conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES('defense_level', '0')")
 
 
@@ -81,12 +87,20 @@ def run(sql, args=()):
         return cur.lastrowid if cur.lastrowid else cur.rowcount
 
 
-def get_level() -> int:
-    return int(one("SELECT value FROM settings WHERE key='defense_level'")["value"])
+def get_level(scope: str | None = None) -> int:
+    """scope=None: 실제 ESP32 전송 단계(공용). scope=학생 id: 그 학생의 실습 단계 (처음엔 0)."""
+    if scope is None:
+        return int(one("SELECT value FROM settings WHERE key='defense_level'")["value"])
+    r = one("SELECT level FROM lab_levels WHERE user_id=?", (scope,))
+    return r["level"] if r else 0
 
 
-def set_level(level: int):
-    run("UPDATE settings SET value=? WHERE key='defense_level'", (str(level),))
+def set_level(level: int, scope: str | None = None):
+    if scope is None:
+        run("UPDATE settings SET value=? WHERE key='defense_level'", (str(level),))
+    else:
+        run("INSERT INTO lab_levels(user_id, level) VALUES(?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET level=excluded.level", (scope, level))
 
 
 def use_nonce(nonce: str, now: float) -> bool:

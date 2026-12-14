@@ -45,15 +45,17 @@ def reading_row(r):
                                "defense_level", "received_at", "stored_at")}
 
 
-def store_reading(temperature, humidity, raw, source, attack_type, level, ip, received_at):
-    """저장하고 (새 id, 저장 직전 서버가 믿던 id)를 돌려준다."""
+def store_reading(temperature, humidity, raw, source, attack_type, level, ip, received_at, user_id=None):
+    """저장하고 (새 id, 저장 직전 서버가 믿던 id)를 돌려준다.
+    user_id: 학생의 공격으로 들어간 값이면 그 학생. 그 학생의 화면에서만 '서버가 믿는 값'이 된다.
+    prev_id는 공용 ESP32에 돌려주는 값이라 모든 학생의 공격을 포함한다 (누가 위조에 성공해도 LED가 반응)."""
     with db.lock:
         prev = db.one("SELECT id FROM readings ORDER BY id DESC LIMIT 1")
         stored_at = time.time()
         new_id = db.run(
             "INSERT INTO readings(temperature, humidity, raw_body, source, attack_type, defense_level, "
-            "client_ip, received_at, stored_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            (temperature, humidity, raw, source, attack_type, level, ip, received_at, stored_at),
+            "client_ip, received_at, stored_at, user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (temperature, humidity, raw, source, attack_type, level, ip, received_at, stored_at, user_id),
         )
     row = db.one("SELECT * FROM readings WHERE id=?", (new_id,))
     broker.publish("reading", reading_row(row))
@@ -120,20 +122,38 @@ def timeline_for_packet(packet):
 
 
 # ---------- 화면용 상태 ----------
+# scope (auth.lab_scope): None이면 공용(단일 실습실·교사), 학생 id면 그 학생의 실습 환경만 본다.
+# ESP32가 보낸 진짜 값은 모두에게 공용이고, 공격으로 들어간 값·공격 기록은 그 학생에게만 보인다.
 
-def state():
+def readings_where(scope):
+    if scope is None:
+        return "1=1", ()
+    return "(source='device' OR user_id=?)", (scope,)
+
+
+def attacks_where(scope):
+    if scope is None:
+        return "1=1", ()
+    return "user_id=?", (scope,)
+
+
+def state(scope=None):
     now = time.time()
     dev = device_info()
+    rw, ra = readings_where(scope)
+    aw, aa = attacks_where(scope)
+    level = db.get_level(scope)
+    device_level = db.get_level(None)
     device = db.one("SELECT * FROM readings WHERE source='device' ORDER BY id DESC LIMIT 1")
-    believed = db.one("SELECT * FROM readings ORDER BY id DESC LIMIT 1")
-    last = db.attack_row(db.one("SELECT * FROM attacks ORDER BY id DESC LIMIT 1"))
+    believed = db.one(f"SELECT * FROM readings WHERE {rw} ORDER BY id DESC LIMIT 1", ra)
+    last = db.attack_row(db.one(f"SELECT * FROM attacks WHERE {aw} ORDER BY id DESC LIMIT 1", aa))
 
     # 위조·재전송이 성공하면 ESP32가 2초 뒤 진짜 값으로 덮어쓴다.
     # 화면에서 그 순간을 놓치지 않도록, 성공한 공격으로 들어간 값을 잠시 따로 알려 준다.
     incident = None
     injected = db.one(
-        "SELECT * FROM readings WHERE source='attack' AND stored_at > ? ORDER BY id DESC LIMIT 1",
-        (now - config.INCIDENT_SECONDS,))
+        f"SELECT * FROM readings WHERE source='attack' AND stored_at > ? AND {rw} ORDER BY id DESC LIMIT 1",
+        (now - config.INCIDENT_SECONDS, *ra))
     # 그 뒤에 더 최근 공격이 막혔다면 차단 결과를 우선한다 (위조 표시가 차단을 가리지 않게)
     if injected and last and not last["success"] and last["created_at"] > injected["stored_at"]:
         injected = None
@@ -147,8 +167,10 @@ def state():
     online = dev["last_seen"] > 0 and now - dev["last_seen"] < config.DEVICE_TIMEOUT
     return {
         "server_time": now,
-        "defense_level": db.get_level(),
-        "encrypted": db.get_level() >= 4,
+        "defense_level": level,                     # 내 실습의 방어 단계 (공용이면 ESP32 전송 단계와 같음)
+        "device_level": device_level,               # 실제 ESP32가 보내는 단계 (공용)
+        "per_student": scope is not None,           # 학생별 실습 환경인지
+        "encrypted": level >= 4,
         "device": {
             "online": online,
             "ip": dev["ip"],
@@ -162,15 +184,17 @@ def state():
     }
 
 
-def history(seconds: int):
+def history(seconds: int, scope=None):
     since = time.time() - seconds
+    rw, ra = readings_where(scope)
     return [reading_row(r) for r in db.query(
-        "SELECT * FROM readings WHERE received_at > ? ORDER BY id", (since,))]
+        f"SELECT * FROM readings WHERE received_at > ? AND {rw} ORDER BY id", (since, *ra))]
 
 
-def stats():
+def stats(scope=None):
+    aw, aa = attacks_where(scope)
     rows = db.query("SELECT defense_level, type, COUNT(*) AS attempts, SUM(success) AS successes "
-                    "FROM attacks GROUP BY defense_level, type")
+                    f"FROM attacks WHERE {aw} GROUP BY defense_level, type", aa)
     table = {lvl: {t: {"attempts": 0, "successes": 0} for t in ("sniff", "forge", "replay")} for lvl in range(5)}
     for r in rows:
         table[r["defense_level"]][r["type"]] = {"attempts": r["attempts"], "successes": r["successes"] or 0}
@@ -183,14 +207,22 @@ def stats():
     return {"by_level": table, "header_ratio": header_ratio}
 
 
-def reset():
-    """시연 전 초기화: 방어 0단계, 공격 기록·번호 삭제. 측정값과 패킷은 남긴다."""
+def reset(scope=None):
+    """초기화. 측정값과 패킷은 남긴다.
+    scope=None (교사·단일 실습실): ESP32 전송 단계와 모든 학생의 단계를 0으로, 모든 공격 기록·번호 삭제
+    scope=학생 id: 그 학생의 단계를 0으로, 그 학생의 공격 기록만 삭제 (다른 학생과 ESP32에는 영향 없음)"""
     with db.lock:
-        db.set_level(0)
-        db.run("DELETE FROM attacks")
-        db.run("DELETE FROM nonces")
-    broker.publish("reset", {"defense_level": 0})
-    broker.publish("defense", {"defense_level": 0})
+        if scope is None:
+            db.set_level(0)
+            db.run("DELETE FROM lab_levels")
+            db.run("DELETE FROM attacks")
+            db.run("DELETE FROM nonces")
+        else:
+            db.set_level(0, scope)
+            db.run("DELETE FROM attacks WHERE user_id=?", (scope,))
+    # 화면은 이 이벤트를 받으면 자기 상태를 다시 불러온다 (누구의 초기화인지는 보내지 않는다)
+    broker.publish("reset", {})
+    broker.publish("defense", {})
 
 
 def to_json(obj):
