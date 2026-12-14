@@ -48,6 +48,16 @@ def _email_ok(email) -> bool:
     return isinstance(email, str) and email.lower().endswith("@" + config.ALLOWED_EMAIL_DOMAIN)
 
 
+def _provider_ok(claims) -> bool:
+    """구글 로그인으로 만든 계정만 받는다. Supabase에 이메일·비밀번호 가입이 켜져 있어도
+    (특히 이메일 확인이 꺼져 있으면) 남의 학교 주소로 가입해 들어오는 것을 막는다."""
+    if not config.ALLOWED_PROVIDERS:
+        return True
+    app = claims.get("app_metadata") or {}
+    providers = set(app.get("providers") or []) | {app.get("provider")}
+    return bool(providers & config.ALLOWED_PROVIDERS)
+
+
 def _remote_user(token: str) -> dict:
     key = hashlib.sha256(token.encode()).hexdigest()
     now = time.time()
@@ -64,7 +74,8 @@ def _remote_user(token: str) -> dict:
         raise AuthError(401, "LOGIN_REQUIRED")
     except (urllib.error.URLError, TimeoutError):
         raise AuthError(503, "AUTH_UNAVAILABLE")
-    claims = {"sub": u.get("id"), "email": u.get("email"), "user_metadata": u.get("user_metadata") or {}}
+    claims = {"sub": u.get("id"), "email": u.get("email"), "user_metadata": u.get("user_metadata") or {},
+              "app_metadata": u.get("app_metadata") or {}}
     with _remote_lock:
         if len(_remote_cache) > 1000:
             _remote_cache.clear()
@@ -99,6 +110,8 @@ def verify_token(token: str) -> User:
     email = claims.get("email")
     if not _email_ok(email):
         raise AuthError(403, "SCHOOL_ACCOUNT_ONLY")
+    if not _provider_ok(claims):
+        raise AuthError(403, "SCHOOL_ACCOUNT_ONLY")
     meta = claims.get("user_metadata") or {}
     name = meta.get("full_name") or meta.get("name") or email.split("@")[0]
     return User(id=str(claims["sub"]), email=email, name=str(name)[:60])
@@ -109,6 +122,17 @@ def _bearer(request: Request) -> str | None:
     if h[:7].lower() == "bearer ":
         return h[7:].strip() or None
     return None
+
+
+def client_ip(request: Request) -> str:
+    """요청한 기기의 IP. Caddy(같은 컴퓨터)를 거쳐 왔으면 Caddy가 붙인 X-Forwarded-For의 마지막 값을 쓴다.
+    (Caddy는 밖에서 들어온 X-Forwarded-For를 믿지 않고 실제 접속 IP로 덮어쓴다)"""
+    peer = request.client.host if request.client else ""
+    if peer in ("127.0.0.1", "::1"):
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[-1].strip() or peer
+    return peer
 
 
 def admin_key_ok(request: Request) -> bool:

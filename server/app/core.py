@@ -58,7 +58,12 @@ def store_reading(temperature, humidity, raw, source, attack_type, level, ip, re
             (temperature, humidity, raw, source, attack_type, level, ip, received_at, stored_at, user_id),
         )
     row = db.one("SELECT * FROM readings WHERE id=?", (new_id,))
-    broker.publish("reading", reading_row(row))
+    # 학생별 실습이면 공격으로 들어간 값은 그 학생만 봐야 하므로 실시간 연결(누구나 열 수 있음)에는 id만 알린다
+    # (화면은 이 이벤트를 받으면 토큰을 붙여 자기 상태를 다시 불러온다)
+    if source == "attack" and config.AUTH_ENABLED:
+        broker.publish("reading", {"id": new_id})
+    else:
+        broker.publish("reading", reading_row(row))
     if source == "device":
         link_packet_to_reading(row)
     return new_id, (prev["id"] if prev else 0)

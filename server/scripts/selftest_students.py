@@ -169,6 +169,29 @@ def main():
     _, sb = call("GET", "/api/defense", None, B)
     check(lb == [] and sb["defense_level"] == 0 and sb["device_level"] == 0, "교사의 전체 초기화는 모두를 0단계로")
 
+    print("\n보안")
+    from app import config
+    from app.events import broker
+    sent = []
+    real_publish = broker.publish
+    broker.publish = lambda event, data: (sent.append((event, data)), real_publish(event, data))
+    dev.send(24.31, 51.20)
+    call("POST", "/api/attacks", {"type": "forge", "temperature": 55.0}, A)
+    broker.publish = real_publish
+    leaked = [d for e, d in sent if e in ("reading", "attack") and set(d) != {"id"}
+              and (e == "attack" or d.get("source") == "attack")]
+    check(not leaked, "실시간 연결(로그인 없이 열림)에 학생의 공격 값·내용이 실리지 않음")
+    _, la_admin = call("GET", "/api/attacks?limit=1", None, "admin")
+    check(la_admin and la_admin[0]["user_name"] == "student-a (student-a)", "교사 화면 이름에 바꿀 수 없는 메일 아이디가 붙음")
+    check(auth._provider_ok({"app_metadata": {"provider": "google", "providers": ["google"]}})
+          and not auth._provider_ok({"app_metadata": {"provider": "email", "providers": ["email"]}})
+          and not auth._provider_ok({}), "구글 로그인 계정만 받음 (이메일·비밀번호 가입 거부)")
+    old_limit, config.ATTACKS_PER_MINUTE = config.ATTACKS_PER_MINUTE, 3
+    codes = [call("POST", "/api/attacks", {"type": "sniff"}, "student-c")[0] for _ in range(4)]
+    admin_code = call("POST", "/api/attacks", {"type": "sniff"}, "admin")[0]
+    config.ATTACKS_PER_MINUTE = old_limit
+    check(codes == [200, 200, 200, 429] and admin_code == 200, f"공격 연타 제한 (1분 3번이면 4번째 429): {codes}")
+
     server.should_exit = True
     print("\n결과:", "모두 통과" if not failures else f"실패 {len(failures)}개: {failures}")
     sys.exit(0 if not failures else 1)

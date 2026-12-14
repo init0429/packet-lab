@@ -97,6 +97,16 @@ def _forge_body(body, temperature, humidity):
     return f'{{"temperature":{t:.2f},"humidity":{h:.2f}}}'
 
 
+def _display_name(user):
+    """교사 화면의 공격 기록에 보이는 이름. 구글 이름(user_metadata)은 학생이 직접 바꿀 수 있으므로
+    바꿀 수 없는 학교 메일 아이디를 함께 남긴다."""
+    if user is None:
+        return None
+    if user.email:
+        return f"{user.name} ({user.email.split('@')[0]})"[:80]
+    return user.name
+
+
 def run(kind: str, temperature=None, humidity=None, user=None, scope=None):
     level = db.get_level(scope)
     device_level = db.get_level(None)
@@ -162,8 +172,9 @@ def run(kind: str, temperature=None, humidity=None, user=None, scope=None):
         "INSERT INTO attacks(type, defense_level, success, reason, detail, created_at, user_id, user_name) "
         "VALUES(?,?,?,?,?,?,?,?)",
         (kind, level, int(success), reason, json.dumps(detail, ensure_ascii=False), time.time(),
-         scope if scope else (user.id if user else None), user.name if user else None))
+         scope if scope else (user.id if user else None), _display_name(user)))
     row = db.attack_row(db.one("SELECT * FROM attacks WHERE id=?", (attack_id,)))
-    # 학생별 실습이면 다른 학생 화면에 내 공격 내용이 가지 않게 id만 알린다 (화면은 자기 상태를 다시 불러옴)
-    broker.publish("attack", {"id": row["id"]} if scope is not None else row)
+    # 학생별 실습이면 다른 학생 화면에 공격 내용이 가지 않게 id만 알린다 (화면은 자기 상태를 다시 불러옴).
+    # 교사(관리자 키)의 공격도 마찬가지: 실시간 연결은 로그인 없이 누구나 열 수 있다
+    broker.publish("attack", {"id": row["id"]} if config.AUTH_ENABLED else row)
     return row
