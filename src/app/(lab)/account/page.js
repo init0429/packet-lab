@@ -103,7 +103,7 @@ function MyAttacks({ me, records, error }) {
                 <span className="w-24 whitespace-nowrap text-slate-500">{timeText(r.created_at)}</span>
                 <span className="w-16 font-semibold text-slate-900">{ATTACK_NAMES[r.type]}</span>
                 <Badge>{r.defense_level}단계</Badge>
-                <ResultBadge success={r.success} />
+                <ResultBadge attack={r} />
                 <span className="min-w-0 flex-1 truncate text-slate-600">{r.reason}</span>
               </button>
               {open === r.id && r.detail && (

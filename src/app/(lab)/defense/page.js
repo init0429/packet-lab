@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import usePacketLab from "@/hooks/usePacketLab";
 import { getAdminKey, getHealth, resetLab, setAdminKey, setDefense } from "@/lib/packetlab";
-import { ATTACK_NAMES, ATTACK_TYPES, DEFENSE_INFO, EXPECTED, defenseSteps } from "@/lib/labText";
+import { ATTACK_NAMES, ATTACK_TYPES, DEFENSE_INFO, EXPECTED, WHY, defenseSteps } from "@/lib/labText";
 import { Badge, PageTitle, Panel } from "@/components/Panel";
 
 export default function DefensePage() {
@@ -149,6 +149,20 @@ export default function DefensePage() {
                   {active ? "적용 중" : "이 단계로"}
                 </button>
               </div>
+
+              <details className="mt-3 text-sm">
+                <summary className="cursor-pointer font-semibold text-slate-600 hover:text-slate-900">
+                  왜 뚫리고 왜 막힐까요?
+                </summary>
+                <ul className="mt-2 flex flex-col gap-1.5 text-slate-700">
+                  {ATTACK_TYPES.map((t) => (
+                    <li key={t}>
+                      <b className={EXPECTED[step.level][t] ? "text-red-800" : "text-blue-800"}>{ATTACK_NAMES[t]}</b>{" "}
+                      {WHY[step.level][t]}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </Panel>
           );
         })}

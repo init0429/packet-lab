@@ -1,4 +1,4 @@
-import { ATTACK_INFO, ATTACK_NAMES, ATTACK_TYPES, DEFENSE_INFO, defenseSteps } from "@/lib/labText";
+import { ATTACK_INFO, ATTACK_NAMES, ATTACK_TYPES, DEFENSE_INFO, ERROR_INFO, GLOSSARY, defenseSteps } from "@/lib/labText";
 import { Panel, PageTitle } from "@/components/Panel";
 
 const leds = [
@@ -11,9 +11,9 @@ const leds = [
 const steps = [
   "라즈베리파이에서 server/run.sh로 백엔드를 켜요. 패킷까지 보려면 sudo로 실행해요.",
   "ESP32 전원을 켜면 2초마다 온도·습도를 서버로 보내요. 홈 화면 위쪽에 \"ESP32 연결됨\"이 떠야 해요.",
-  "방어 0단계에서 공격 콘솔의 도청 → 위조 → 재전송을 차례로 실행해 봐요.",
+  "방어 0단계에서 공격 콘솔의 도청 → 위조 → 재전송을 차례로 실행해 봐요. 실행 전에 '내 예상'을 골라 두면 결과와 비교해 줘요.",
   "방어 설정에서 단계를 하나 올리고 같은 공격을 다시 해 봐요. ESP32 펌웨어도 같은 단계로 맞춰야 해요.",
-  "공격 기록의 결과표가 다 채워지면 미션을 확인해요.",
+  "결과 아래의 '왜 이런 결과가 나왔을까?'를 읽고, 미션 화면에서 단계별 미션을 하나씩 해결해요.",
 ];
 
 export default function HelpPage() {
@@ -63,6 +63,41 @@ export default function HelpPage() {
               </div>
             ))}
           </dl>
+        </Panel>
+
+        <Panel title="실습 약속" className="border-amber-300 bg-amber-50 xl:col-span-2">
+          <ul className="flex list-disc flex-col gap-2 pl-5 text-sm text-slate-800">
+            <li>여기서 배우는 공격은 이 실험실 서버에서만 해요. 허락받지 않은 다른 사람의 기기나 네트워크에 해 보면 정보통신망법 위반으로 처벌받을 수 있어요.</li>
+            <li>공격을 배우는 목적은 &quot;어떻게 막을지&quot;를 이해하는 거예요. 각 공격이 성공한 뒤에는 어떤 방어가 그것을 막는지 꼭 확인해요.</li>
+            <li>실습 중 친구의 값을 망가뜨렸다면 방어 설정의 &quot;시연 전 초기화&quot;로 되돌릴 수 있어요. 선생님께 먼저 말씀드려요.</li>
+          </ul>
+        </Panel>
+
+        <Panel title="용어 사전">
+          <dl className="flex flex-col gap-3 text-sm">
+            {GLOSSARY.map((g) => (
+              <div key={g.term}>
+                <dt className="font-bold text-slate-900">{g.term}</dt>
+                <dd className="text-slate-600">{g.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
+
+        <Panel title="서버가 공격을 거부할 때 보내는 오류">
+          <dl className="flex flex-col gap-3 text-sm">
+            {Object.entries(ERROR_INFO).map(([code, e]) => (
+              <div key={code}>
+                <dt className="font-bold text-slate-900">
+                  <span className="font-mono">{code}</span> · {e.title}
+                </dt>
+                <dd className="text-slate-600">{e.text}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 text-xs text-slate-400">
+            결과가 노란 &quot;준비 안 됨&quot;이면 방어가 막은 게 아니라, 엿볼 패킷이 아직 없어서 공격을 못 한 거예요.
+          </p>
         </Panel>
 
         <Panel title="화면이 비어 있을 때" className="xl:col-span-2">
