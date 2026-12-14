@@ -231,7 +231,7 @@ export default function MissionPage() {
         })}
       </ol>
 
-      <p className="mt-4 text-xs text-slate-400">완료 여부는 {authEnabled ? "내" : "실험실 전체"} 공격 기록으로 판단해요. 방어 설정의 &quot;시연 전 초기화&quot;를 누르면 처음부터 다시 시작해요.</p>
+      <p className="mt-4 text-xs text-slate-400">완료 여부는 {authEnabled ? "내" : "실험실 전체"} 공격 기록으로 판단해요. 방어 설정의 &quot;{authEnabled ? "내 실습 초기화" : "시연 전 초기화"}&quot;를 누르면 처음부터 다시 시작해요.</p>
     </>
   );
 }

@@ -129,6 +129,12 @@ function AttackDetail({ attack, prediction }) {
           <CodeBlock>{d.preview_hex.match(/.{1,2}/g).join(" ")}</CodeBlock>
         </div>
       )}
+      {d.origin === "rebuilt" && (
+        <p className="text-xs text-slate-400">
+          ESP32는 실제로 {d.device_level}단계로 보내고 있어서, 같은 측정값으로 &quot;내 단계({attack.defense_level}단계)였다면
+          ESP32가 보냈을 요청&quot;을 서버가 다시 만들어 재료로 썼어요. 판정은 내 단계 기준이에요.
+        </p>
+      )}
       {d.origin === "server_log" && (
         <p className="text-xs text-slate-400">
           패킷 캡처가 꺼져 있어 서버가 받은 마지막 ESP32 요청을 재료로 썼어요.

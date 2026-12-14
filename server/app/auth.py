@@ -136,6 +136,21 @@ def require_user(request: Request) -> User | None:
     return user
 
 
+# 로그인 기능이 켜져 있는데 로그인하지 않은 사람의 실습 범위: 어느 학생의 것도 아니라 ESP32 값만 보인다
+ANONYMOUS_SCOPE = ""
+
+
+def lab_scope(user: User | None) -> str | None:
+    """이 사람의 실습 환경을 가리키는 값.
+    None: 공용 (로그인 기능이 꺼진 단일 실습실이거나 관리자 키를 쓴 교사). 방어 단계 = 실제 ESP32 전송 단계
+    학생 id: 그 학생만의 방어 단계·공격 기록·위조 표시"""
+    if not config.AUTH_ENABLED or user is ADMIN_USER:
+        return None
+    if user is None:
+        return ANONYMOUS_SCOPE
+    return user.id
+
+
 def require_admin(request: Request):
     """방어 단계 변경·초기화.
     ADMIN_KEY를 정했으면 그 키가 필요하고, 안 정했으면 로그인 기능이 켜져 있을 때 로그인만 확인한다."""

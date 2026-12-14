@@ -239,7 +239,9 @@ export default function Home() {
             <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-600">
               F05
             </span>
-            <p className="ml-auto text-sm text-slate-600">바꾸면 다음 전송부터 적용</p>
+            <p className="ml-auto text-sm text-slate-600">
+              {lab.state?.per_student ? `내 실습에만 적용 · ESP32는 ${lab.state?.device_level ?? 0}단계로 전송` : "바꾸면 다음 전송부터 적용"}
+            </p>
           </div>
 
           {/* 단계 버튼 5개 */}

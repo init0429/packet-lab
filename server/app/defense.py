@@ -24,6 +24,20 @@ def sign(message: str) -> str:
     return hmac.new(config.HMAC_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
+def device_headers(level: int, body: str, ts: int, nonce: str) -> dict:
+    """ESP32 펌웨어가 이 단계에서 붙이는 헤더 (fake_esp32.py와 같은 규칙).
+    학생의 실습 단계가 실제 ESP32 전송 단계와 다를 때, 진짜 측정값으로 '그 단계였다면 ESP32가 보냈을 요청'을
+    다시 만들어 공격 재료로 쓴다. 4단계는 암호문이라 도청자가 헤더를 볼 수 없으므로 여기서 다루지 않는다."""
+    h = {"content-type": "application/json"}
+    if level == 1:
+        h["x-device-token"] = config.DEVICE_TOKEN
+    elif level == 2:
+        h["x-signature"] = sign(body)
+    elif level == 3:
+        h.update({"x-timestamp": str(ts), "x-nonce": nonce, "x-signature": sign(f"{ts}.{nonce}.{body}")})
+    return h
+
+
 def _same(a: str, b: str) -> bool:
     # 헤더에 ASCII가 아닌 글자가 들어 있으면 문자열끼리 compare_digest가 TypeError(서버 500)를 내므로 바이트로 비교한다
     return hmac.compare_digest(a.encode("utf-8", "surrogateescape"), b.encode("utf-8", "surrogateescape"))

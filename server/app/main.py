@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import attacks, auth, config, core, db, defense
-from .auth import User, optional_user, require_admin, require_user
+from .auth import ADMIN_USER, User, lab_scope, optional_user, require_admin, require_user
 from .capture import capture
 from .events import broker
 
@@ -78,7 +78,7 @@ def error(status, code, message, level):
 @app.post("/api/readings")
 async def post_reading(request: Request):
     received_at = time.time()
-    level = db.get_level()
+    level = db.get_level()   # 실제 ESP32 전송 단계 (공용)
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
@@ -88,6 +88,14 @@ async def post_reading(request: Request):
     headers = {k.lower(): v for k, v in request.headers.items()}
     is_attack = hmac.compare_digest(headers.get("x-packetlab-attack", "").encode(), config.ATTACK_MARK.encode())
     ip = request.client.host if request.client else None
+    attack_user = None
+    if is_attack:
+        # 공격 모듈이 보낸 요청은 공격한 학생의 실습 단계로 검증한다 (ATTACK_MARK가 맞을 때만 이 헤더를 믿음)
+        try:
+            level = min(4, max(0, int(headers.get("x-packetlab-attack-level", level))))
+        except ValueError:
+            pass
+        attack_user = headers.get("x-packetlab-attack-user") or None
 
     try:
         data = json.loads(raw)
@@ -116,7 +124,8 @@ async def post_reading(request: Request):
     else:
         core.note_device_request(ip, headers, raw, None)
 
-    new_id, prev_id = core.store_reading(temperature, humidity, raw, source, attack_type, level, ip, received_at)
+    new_id, prev_id = core.store_reading(temperature, humidity, raw, source, attack_type, level, ip, received_at,
+                                         attack_user)
     return {
         "id": new_id,
         "prev_id": prev_id,
@@ -132,22 +141,25 @@ async def post_reading(request: Request):
 def health():
     return {"ok": True, "capture": capture.status, "capture_error": capture.error,
             "capture_iface": config.CAPTURE_IFACE or None, "admin_required": bool(config.ADMIN_KEY),
+            # 로그인 기능이 켜져 있으면 학생마다 방어 단계·공격 기록이 따로다 (ADMIN_KEY는 ESP32 단계·전체 초기화에만 필요)
+            "per_student": config.AUTH_ENABLED,
             "auth_enabled": config.AUTH_ENABLED, "email_domain": config.ALLOWED_EMAIL_DOMAIN}
 
 
 @app.get("/api/state")
-def get_state():
-    return core.state()
+def get_state(user: User | None = Depends(optional_user)):
+    return core.state(lab_scope(user))
 
 
 @app.get("/api/readings/latest")
-def latest_reading():
-    return core.reading_row(db.one("SELECT * FROM readings ORDER BY id DESC LIMIT 1"))
+def latest_reading(user: User | None = Depends(optional_user)):
+    rw, ra = core.readings_where(lab_scope(user))
+    return core.reading_row(db.one(f"SELECT * FROM readings WHERE {rw} ORDER BY id DESC LIMIT 1", ra))
 
 
 @app.get("/api/readings/history")
-def reading_history(seconds: int = 300):
-    return core.history(max(10, min(seconds, 3600)))
+def reading_history(seconds: int = 300, user: User | None = Depends(optional_user)):
+    return core.history(max(10, min(seconds, 3600)), lab_scope(user))
 
 
 class DefenseIn(BaseModel):
@@ -155,15 +167,43 @@ class DefenseIn(BaseModel):
 
 
 @app.get("/api/defense")
-def get_defense():
-    return {"defense_level": db.get_level()}
+def get_defense(user: User | None = Depends(optional_user)):
+    return {"defense_level": db.get_level(lab_scope(user)), "device_level": db.get_level()}
 
 
-@app.put("/api/defense", dependencies=[Depends(require_admin)])
-def put_defense(body: DefenseIn):
-    db.set_level(body.level)
-    broker.publish("defense", {"defense_level": body.level})
-    return {"defense_level": body.level}
+def _student_scope(request: Request) -> str | None:
+    """로그인한 학생이면 그 학생의 실습 범위, 아니면 None (공용: 관리자 확인이 필요한 작업)."""
+    if not config.AUTH_ENABLED:
+        return None
+    user = optional_user(request)
+    if user is None or user is ADMIN_USER:
+        return None
+    return lab_scope(user)
+
+
+def _set_device_level(level: int):
+    db.set_level(level)
+    broker.publish("defense", {"device_level": level})
+    return {"defense_level": level, "device_level": level}
+
+
+@app.put("/api/defense")
+def put_defense(body: DefenseIn, request: Request):
+    """학생: 내 실습의 방어 단계만 바꾼다 (관리자 키 불필요, 다른 학생·ESP32에 영향 없음).
+    로그인 기능이 꺼져 있거나 관리자 키를 쓰면: 공용 단계 = 실제 ESP32 전송 단계를 바꾼다."""
+    scope = _student_scope(request)
+    if scope is None:
+        require_admin(request)
+        return _set_device_level(body.level)
+    db.set_level(body.level, scope)
+    broker.publish("defense", {})
+    return {"defense_level": body.level, "device_level": db.get_level()}
+
+
+@app.put("/api/device/level", dependencies=[Depends(require_admin)])
+def put_device_level(body: DefenseIn):
+    """실제 ESP32가 보내는 단계 (교사). 펌웨어는 응답의 defense_level을 보고 다음 전송부터 따른다."""
+    return _set_device_level(body.level)
 
 
 class AttackIn(BaseModel):
@@ -175,12 +215,15 @@ class AttackIn(BaseModel):
 @app.post("/api/attacks")
 def post_attack(body: AttackIn, user: User | None = Depends(require_user)):
     # 동기 함수라 별도 스레드에서 돌고, 그동안 이벤트 루프가 공격 요청(/api/readings)을 받을 수 있다
-    return attacks.run(body.type, body.temperature, body.humidity, user)
+    return attacks.run(body.type, body.temperature, body.humidity, user, lab_scope(user))
 
 
 @app.get("/api/attacks")
-def list_attacks(limit: int = 20):
-    return [db.attack_row(r) for r in db.query("SELECT * FROM attacks ORDER BY id DESC LIMIT ?", (clamp_limit(limit),))]
+def list_attacks(limit: int = 20, user: User | None = Depends(optional_user)):
+    # 학생은 자기 기록만, 교사(관리자 키)와 로그인 기능이 꺼진 실습실은 전체
+    aw, aa = core.attacks_where(lab_scope(user))
+    return [db.attack_row(r) for r in db.query(
+        f"SELECT * FROM attacks WHERE {aw} ORDER BY id DESC LIMIT ?", (*aa, clamp_limit(limit)))]
 
 
 # ---------- 내 계정 ----------
@@ -213,8 +256,8 @@ def my_attacks(limit: int = 50, user: User | None = Depends(optional_user)):
 
 
 @app.get("/api/attacks/stats")
-def attack_stats():
-    return core.stats()
+def attack_stats(user: User | None = Depends(optional_user)):
+    return core.stats(lab_scope(user))
 
 
 @app.get("/api/packets/latest")
@@ -230,10 +273,21 @@ def list_packets(limit: int = 20):
     return [db.packet_row(r) for r in db.query("SELECT * FROM packets ORDER BY id DESC LIMIT ?", (clamp_limit(limit),))]
 
 
-@app.post("/api/reset", dependencies=[Depends(require_admin)])
-def post_reset():
-    core.reset()
-    return {"ok": True, "defense_level": 0}
+@app.post("/api/reset")
+def post_reset(request: Request):
+    """학생: 내 실습만 초기화 (내 단계 0, 내 공격 기록 삭제). 관리자 키·로그인 기능 꺼짐: 전체 초기화."""
+    scope = _student_scope(request)
+    if scope is None:
+        require_admin(request)
+    core.reset(scope)
+    return {"ok": True, "defense_level": 0, "scope": "mine" if scope is not None else "all"}
+
+
+@app.post("/api/reset/all", dependencies=[Depends(require_admin)])
+def post_reset_all():
+    """교사: ESP32 단계와 모든 학생의 단계를 0으로, 모든 공격 기록 삭제."""
+    core.reset(None)
+    return {"ok": True, "defense_level": 0, "scope": "all"}
 
 
 @app.get("/api/stream")
@@ -244,7 +298,10 @@ async def stream(request: Request):
         # 응답이 시작될 때 구독한다. 그 전에 연결이 끊겨 gen이 한 번도 돌지 않으면 finally가 안 불려 구독이 새기 때문
         q = broker.subscribe()
         try:
-            yield f"event: state\ndata: {core.to_json(core.state())}\n\n"
+            # EventSource는 로그인 토큰을 못 보내므로, 학생별 실습이면 공용 값만 담은 상태를 보낸다
+            # (화면은 곧바로 /api/state를 토큰과 함께 다시 불러온다)
+            scope = None if not config.AUTH_ENABLED else auth.ANONYMOUS_SCOPE
+            yield f"event: state\ndata: {core.to_json(core.state(scope))}\n\n"
             while True:
                 if await request.is_disconnected():
                     break
